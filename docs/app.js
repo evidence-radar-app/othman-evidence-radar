@@ -114,17 +114,18 @@ async function render() {
     const d = wl.find((x) => x.drug_key === drug); if (!d) { view = 'home'; return render(); }
     let list = []; for (let from = 0; from < 10000; from += 1000) { const { data: pg } = await sb.from('records').select('*').eq('drug_key', drug).order('pub_date', { ascending: false }).range(from, from + 999); list = list.concat(pg || []); if ((pg || []).length < 1000) break; }
     const { data: fj } = await sb.from('fetch_jobs').select('checked,status').eq('drug_key', drug).maybeSingle(); window._checked = fj?.checked || ''; cache = Object.fromEntries(list.map((r) => [r.id, r]));
-    const f = window._f || 'all'; const shown = list.filter((r) => f === 'all' || r.kind === f);
+    const f = window._f || 'all'; window._list = list; const shown = list.filter((r) => f === 'all' || r.kind === f);
     const n = (k) => list.filter((r) => r.kind === k).length;
-    m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="exp">Export Word summary</button><button id="rm">Remove</button></div></div>
+    m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="rf">Refresh</button><button id="mp">Meeting pack (PPT)</button><button id="exp">Export Word summary</button><button id="rm">Remove</button></div></div>
 <div class="m" style="margin-top:6px">${list.length} items stored · ${n('study')} studies · ${n('guideline')} guidelines · ${n('trial')} trials · ${n('regulatory')} regulatory · query: ${esc(d.query)}</div>
-<div id="jobbox"></div><div class="row">${['all', 'study', 'guideline', 'trial', 'regulatory'].map((k) => `<button data-f="${k}" ${f === k ? 'class="p"' : ''}>${k}</button>`).join('')}</div>` +
-      (!shown.length && f === 'regulatory' && fj?.status === 'done' ? `<div class="card m"><b>No regulatory items found for this term.</b> Sources checked: SFDA registered and under-registration lists, EMA referrals, EMA medicines, EMA news, FDA (Drugs@FDA). Result counts per source: ${esc(window._checked || 'n/a')}. Not covered because there is no public feed: Egyptian Drug Authority (EDA) and the SFDA full drug list.</div>` : shown.length ? shown.slice(0, window._lim || 100).map((r) => cardHtml(r, true)).join('') + (shown.length > (window._lim || 100) ? `<div class="row"><button id="more">Show more (${shown.length - (window._lim || 100)} left)</button></div>` : '') : '<div class="card m">Nothing stored yet. The full backlog is being fetched now, this page fills in by itself.</div>');
+<div id="jobbox"></div><div class="row">${['all', 'study', 'guideline', 'trial', 'regulatory', 'speakers'].map((k) => `<button data-f="${k}" ${f === k ? 'class="p"' : ''}>${k}</button>`).join('')}</div>` +
+      (f === 'speakers' ? speakersHtml(list) : !shown.length && f === 'regulatory' && fj?.status === 'done' ? `<div class="card m"><b>No regulatory items found for this term.</b> Sources checked: SFDA registered and under-registration lists, EMA referrals, EMA medicines, EMA news, FDA (Drugs@FDA). Result counts per source: ${esc(window._checked || 'n/a')}. Not covered because there is no public feed: Egyptian Drug Authority (EDA) and the SFDA full drug list.</div>` : shown.length ? shown.slice(0, window._lim || 100).map((r) => cardHtml(r, true)).join('') + (shown.length > (window._lim || 100) ? `<div class="row"><button id="more">Show more (${shown.length - (window._lim || 100)} left)</button></div>` : '') : '<div class="card m">Nothing stored yet. The full backlog is being fetched now, this page fills in by itself.</div>');
     wire(m, list); m.querySelectorAll('[data-sel]').forEach((c) => c.addEventListener('change', () => ($('sc').textContent = sel.size)));
     m.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { window._f = b.dataset.f; render(); }));
     pollJob(drug); if ($('more')) $('more').onclick = () => { window._lim = (window._lim || 100) + 200; render(); };
     m.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => (window._lim = 100)));
-    $('ppt').onclick = () => buildPpt(d, list); $('exp').onclick = () => exportSummary(d, list);
+    $('ppt').onclick = () => buildPpt(d, list); $('mp').onclick = () => meetingPack(d, list); $('rf').onclick = () => { window._jobdone = {}; startFetch(drug); }; const sq = $('spq'); if (sq) sq.oninput = () => { const v = sq.value.toLowerCase(); m.querySelectorAll('[data-sp]').forEach((c) => c.classList.toggle('hide', !c.dataset.sp.includes(v))); };
+     $('exp').onclick = () => exportSummary(d, list);
     $('rm').onclick = async () => { if (confirm('Remove this from your list?')) { await sb.from('watchlist').delete().eq('drug_key', drug); drug = null; view = 'home'; await loadWl(); render(); } };
     await sb.from('alerts').update({ read: true }).in('record_id', list.map((r) => r.id)).eq('read', false); loadWl();
   } else if (view === 'saved') {
@@ -147,6 +148,41 @@ async function homeView(m) {
   m.querySelectorAll('[data-hd]').forEach((c) => (c.onclick = () => { drug = c.dataset.hd; view = 'drug'; render(); }));
   $('hadd').onclick = addDrug;
   if (wl.some((d) => false)) return;
+}
+const COUNTRIES = ['United States', 'USA', 'United Kingdom', 'UK', 'Germany', 'France', 'Italy', 'Spain', 'Egypt', 'Saudi Arabia', 'China', 'Japan', 'Korea', 'India', 'Canada', 'Australia', 'Brazil', 'Netherlands', 'Belgium', 'Switzerland', 'Sweden', 'Denmark', 'Norway', 'Turkey', 'Iran', 'Pakistan', 'Vietnam', 'Thailand', 'Malaysia', 'Taiwan', 'Poland', 'Greece', 'Portugal', 'Austria', 'Mexico', 'Argentina', 'United Arab Emirates', 'Jordan', 'Lebanon', 'Singapore', 'Hong Kong', 'Israel', 'Russia', 'Ukraine', 'Indonesia', 'Nigeria', 'South Africa', 'Ireland', 'Finland', 'Czech Republic', 'Hungary'];
+const countryOf = (a) => COUNTRIES.find((c) => new RegExp('\\b' + c + '\\b', 'i').test(a || '')) || '';
+function speakersHtml(list) {
+  const map = new Map();
+  for (const r of list) for (const a of r.authors || []) { if (!a?.n) continue; const k = a.n.toLowerCase().replace(/\./g, '').trim(); const e = map.get(k) || { n: a.n, aff: '', orcid: '', email: '', pubs: [], trials: [] }; if (!e.aff && a.a) e.aff = a.a; if (!e.orcid && a.o) e.orcid = a.o; const em = (a.a || '').match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/); if (em && !e.email) e.email = em[0]; if (r.kind === 'trial') e.trials.push({ r, role: a.role }); else e.pubs.push(r); map.set(k, e); }
+  const arr = [...map.values()].sort((x, y) => y.pubs.length + y.trials.length - (x.pubs.length + x.trials.length)).slice(0, 150);
+  if (!arr.length) return '<div class="card m">No author data stored yet for this item. It is filled by the next fetch (use Refresh).</div>';
+  return `<p class="m">Authors and investigators taken from public publication and ClinicalTrials.gov records stored for this item. Affiliation, ORCID and an email appear only when the paper or registry itself publishes them. Country is read from the affiliation text. No phone numbers or private contact details are collected.</p><input id="spq" placeholder="Filter by name, institution or country">` + arr.map((e) => {
+    const c = countryOf(e.aff); const key = (e.n + ' ' + e.aff + ' ' + c).toLowerCase();
+    return `<div class="card" data-sp="${esc(key)}"><div><b>${esc(e.n)}</b> ${c ? `<span class="tag t-oa">${esc(c)}</span>` : ''}${e.orcid ? `<a class="btn" style="margin-left:6px" href="https://orcid.org/${esc(e.orcid)}" target="_blank" rel="noopener">ORCID ${esc(e.orcid)}</a>` : ''}</div><div class="m">${esc(e.aff || 'Affiliation not published in the record')}</div><div class="m">${e.pubs.length} publication${e.pubs.length === 1 ? '' : 's'} on this topic${e.trials.length ? ' · ' + e.trials.length + ' trial role' + (e.trials.length === 1 ? '' : 's') + ': ' + esc([...new Set(e.trials.map((t) => (t.role || '').replace(/_/g, ' ').toLowerCase()))].join(', ')) : ''}${e.email ? ' · Email printed in the paper: ' + esc(e.email) : ''}</div><details><summary class="m">Show publications and trials</summary>${e.pubs.slice(0, 8).map((r) => `<div class="m">· <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 110))}</a> (${esc(String(r.pub_date || '').slice(0, 4))})</div>`).join('')}${e.trials.slice(0, 5).map((t) => `<div class="m">· Trial: <a href="${esc(t.r.url)}" target="_blank" rel="noopener">${esc(t.r.title.slice(0, 110))}</a></div>`).join('')}</details></div>`; }).join('');
+}
+function meetingPack(d, list) {
+  const top = (k, n, f) => list.filter((r) => r.kind === k && (!f || f(r))).slice(0, n);
+  const items = [...top('guideline', 6), ...top('regulatory', 6), ...list.filter((r) => r.kind === 'trial').sort((a, b) => (/recruit/i.test(b.status || '') ? 1 : 0) - (/recruit/i.test(a.status || '') ? 1 : 0)).slice(0, 6), ...top('study', 10, (r) => /randomi|meta|systematic/i.test(r.study_type || '') && r.abstract)];
+  if (!items.length) { alert('Nothing stored yet for this item.'); return; }
+  buildPpt(d, items, true);
+}
+async function compareView(m) {
+  const picked = window._cmp || wl.slice(0, 2).map((x) => x.drug_key);
+  m.innerHTML = `<div class="top"><h2>Compare</h2></div><p class="m">Pick two to four items. Everything below is counted from the sources stored for each item. Nothing here is an unsourced claim.</p><div class="row">${wl.map((d) => `<label class="tag" style="cursor:pointer"><input type="checkbox" data-c="${esc(d.drug_key)}" style="width:auto" ${picked.includes(d.drug_key) ? 'checked' : ''}> ${esc(d.label)}</label>`).join('')}</div><div id="cmpout"><p class="m">Loading…</p></div>`;
+  m.querySelectorAll('[data-c]').forEach((c) => (c.onchange = () => { window._cmp = [...m.querySelectorAll('[data-c]')].filter((x) => x.checked).map((x) => x.dataset.c).slice(0, 4); compareView(m); }));
+  const sets = []; for (const k of picked.slice(0, 4)) { let l = []; for (let f = 0; f < 10000; f += 1000) { const { data } = await sb.from('records').select('kind,title,pub_date,study_type,status,url,is_oa,journal').eq('drug_key', k).order('pub_date', { ascending: false }).range(f, f + 999); l = l.concat(data || []); if ((data || []).length < 1000) break; } sets.push({ d: wl.find((x) => x.drug_key === k), l }); }
+  if (sets.length < 2) { $('cmpout').innerHTML = '<div class="card m">Select at least two items.</div>'; return; }
+  const cnt = (l, f) => l.filter(f).length; const rows = [
+    ['Total items stored', (l) => l.length], ['Studies and publications', (l) => cnt(l, (r) => r.kind === 'study')],
+    ['Randomised trials (publications)', (l) => cnt(l, (r) => /randomi/i.test(r.study_type || ''))], ['Meta-analyses / systematic reviews', (l) => cnt(l, (r) => /meta-analysis|systematic/i.test(r.study_type || ''))],
+    ['Open-access with PDF', (l) => cnt(l, (r) => r.is_oa)], ['Newest publication', (l) => l.filter((r) => r.kind === 'study')[0]?.pub_date || 'n/a'],
+    ['Registered trials', (l) => cnt(l, (r) => r.kind === 'trial')], ['Trials recruiting', (l) => cnt(l, (r) => r.kind === 'trial' && /^recruiting|not_yet/i.test(r.status || ''))], ['Trials completed', (l) => cnt(l, (r) => r.kind === 'trial' && /completed/i.test(r.status || ''))],
+    ['Guidelines that mention it', (l) => cnt(l, (r) => r.kind === 'guideline')],
+    ['Regulatory: EMA', (l) => l.filter((r) => r.kind === 'regulatory' && r.journal === 'EMA').map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 70))}</a>`).join('<br>') || 'none found'],
+    ['Regulatory: FDA', (l) => l.filter((r) => r.kind === 'regulatory' && /FDA/.test(r.journal || '')).map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 70))}</a>`).join('<br>') || 'none found'],
+    ['Regulatory: Saudi (SFDA)', (l) => l.filter((r) => r.kind === 'regulatory' && r.journal === 'SFDA').map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 70))}</a>`).join('<br>') || 'none found'],
+    ['Latest open-access papers', (l) => l.filter((r) => r.kind === 'study' && r.is_oa).slice(0, 3).map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 70))}</a> (${esc(String(r.pub_date || '').slice(0, 4))})`).join('<br>') || 'none']];
+  $('cmpout').innerHTML = `<div class="card" style="overflow:auto"><table class="tb"><tr><th></th>${sets.map((x) => `<th>${esc(x.d?.label || '')}</th>`).join('')}</tr>${rows.map(([lab, fn]) => `<tr><td><b>${lab}</b></td>${sets.map((x) => `<td>${fn(x.l)}</td>`).join('')}</tr>`).join('')}</table></div><p class="disc">Counts come from stored Europe PMC, ClinicalTrials.gov, EMA, openFDA and SFDA records. Regulatory status shows only what those public sources list. No efficacy or safety conclusions are drawn.</p>`;
 }
 const ago = (d) => (d ? new Date(d).toISOString().slice(0, 10) : 'never');
 async function saView(m) {
@@ -173,8 +209,8 @@ async function sourcesView(m) {
 async function loadDocx() { return await import('https://esm.sh/docx@9.5.0'); }
 const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
-async function buildPpt(d, list) {
-  const chosen = pick(list, list.filter((r) => sel.has(r.id)));
+async function buildPpt(d, list, all) {
+  const chosen = all ? list : pick(list, list.filter((r) => sel.has(r.id)));
   await loadPptx(); const { buildPptx } = await import('./export.js'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {

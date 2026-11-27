@@ -13,7 +13,7 @@ const mapEpmc = (r) => {
     const isG = types.some((t) => /guideline/i.test(t));
     const st = isG ? 'Guideline' : types.find((t) => /randomi|meta-analysis|systematic|review|clinical trial|case report/i.test(t)) || types[0] || 'Article';
     return { uid: `epmc:${r.source}:${r.id}`, kind: isG ? 'guideline' : 'study', title: clean(r.title), pub_date: r.firstPublicationDate || null, study_type: st, journal: r.journalTitle || r.journalInfo?.journal?.title || null,
-      is_oa: r.isOpenAccess === 'Y', pmid: r.pmid || null, pmcid: r.pmcid || null, doi: r.doi || null,
+      is_oa: r.isOpenAccess === 'Y', authors: (r.authorList?.author || []).slice(0, 40).map((a) => ({ n: a.fullName || [a.firstName, a.lastName].filter(Boolean).join(' '), a: a.authorAffiliationDetailsList?.authorAffiliation?.[0]?.affiliation || '', o: a.authorId?.type === 'ORCID' ? a.authorId.value : '' })), pmid: r.pmid || null, pmcid: r.pmcid || null, doi: r.doi || null,
       url: r.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/` : r.doi ? `https://doi.org/${r.doi}` : `https://europepmc.org/article/${r.source}/${r.id}`,
       pdf_url: r.isOpenAccess === 'Y' && r.pmcid ? `https://europepmc.org/articles/${r.pmcid}?pdf=render` : null, abstract: clean(r.abstractText) };
 };
@@ -53,7 +53,7 @@ async function trials(w) {
     const d = await (await j(u)).json();
     out = out.concat((d.studies || []).map((s) => { const p = s.protocolSection || {}; const id = p.identificationModule?.nctId; const upd = p.statusModule?.lastUpdatePostDateStruct?.date;
       return { uid: `ctgov:${id}:${upd}`, kind: 'trial', title: `${p.identificationModule?.briefTitle} (${id})`, pub_date: upd || null, study_type: 'Clinical trial', journal: 'ClinicalTrials.gov', is_oa: false, url: `https://clinicaltrials.gov/study/${id}`,
-        status: p.statusModule?.overallStatus, abstract: clean(p.descriptionModule?.briefSummary) }; }));
+        status: p.statusModule?.overallStatus, abstract: clean(p.descriptionModule?.briefSummary), authors: (p.contactsLocationsModule?.overallOfficials || []).map((o) => ({ n: o.name, a: o.affiliation || '', role: o.role, nct: id })) }; }));
     tok = d.nextPageToken || '';
   } while (tok && out.length < 1500 && !w.incremental);
   return out;
@@ -127,10 +127,10 @@ for (const d of drugs.values()) {
   if (!recs.length) { await setJob('done', 'Finished. Nothing found for this term.', 0); continue; }
   const have = new Set(); for (let i = 0; i < recs.length; i += 100) { const { data: ex } = await sb.from('records').select('uid').in('uid', recs.slice(i, i + 100).map((r) => r.uid)); (ex || []).forEach((x) => have.add(x.uid)); }
   for (const g of recs.filter((r) => r.kind === 'guideline' && have.has(r.uid))) await sb.from('records').update({ kind: 'guideline', study_type: g.study_type, abstract: g.abstract }).eq('uid', g.uid);
-  const fresh = recs.filter((r) => !have.has(r.uid));
+  const fresh = first ? recs : recs.filter((r) => !have.has(r.uid));
   if (!fresh.length) { await setJob('done', 'Up to date.', recs.length); continue; }
   let ins = [], e2 = null;
-  for (let i = 0; i < fresh.length; i += 500) { const r = await sb.from('records').upsert(fresh.slice(i, i + 500), { onConflict: 'uid', ignoreDuplicates: true }).select('id,kind,title,drug_key'); if (r.error) { e2 = r.error; break; } ins = ins.concat(r.data); await setJob('running', `Stored ${ins.length} of ${fresh.length}…`, ins.length); }
+  for (let i = 0; i < fresh.length; i += 500) { const r = await sb.from('records').upsert(fresh.slice(i, i + 500), { onConflict: 'uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key'); if (r.error) { e2 = r.error; break; } ins = ins.concat(r.data); await setJob('running', `Stored ${ins.length} of ${fresh.length}…`, ins.length); }
   if (e2) { log.push('insert error ' + e2.message); await setJob('error', 'Storing failed: ' + e2.message, ins.length); continue; }
   log.push(`${d.key}: ${ins.length} new (first run: ${first})`);
   if (first) { await setJob('done', `Done. ${ins.length} items stored (full backlog). Alerts start from now.`, ins.length); continue; } // backfill, no alerts
