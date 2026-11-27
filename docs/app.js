@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261127232634';
-import { pick } from './export.js?v=20261127232634';
+import { CFG } from './config.js?v=20261127233235';
+import { pick } from './export.js?v=20261127233235';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -99,6 +99,9 @@ const hlTitle = (h) => esc(h).replace(/\[\[/g, '<mark>').replace(/\]\]/g, '</mar
 const kindTag = (r) => `<span class="tag t-${r.kind}">${isSafety(r) ? "SAFETY" : ({ study: "STUDY", guideline: "GUIDELINE", regulatory: "REGULATORY", trial: "TRIAL" }[r.kind] || r.kind)}</span>`;
 const GN = { rct: 'Randomised controlled trial', meta: 'Meta-analysis / systematic review', review: 'Review', obs: 'Observational', case: 'Case report / series', preclinical: 'Preclinical', other: 'Not stated' };
 const snapHtml = (r) => { const s = r.snap || {}; const v = (x) => (x ? esc(x) : '<i>not stated</i>'); return `<div class="m" style="margin:6px 0;padding:6px 8px;background:#f4f7fb;border-radius:8px;line-height:1.5"><b>Study snapshot</b> (copied from the abstract, nothing inferred)<br><b>Type:</b> ${esc(GN[r.grp || 'other'])}${r.study_type && r.study_type !== 'Journal Article' ? ' (' + esc(r.study_type) + ')' : ''} · <b>Participants:</b> ${v(s.n)} · <b>Duration:</b> ${v(s.d)}<br><b>Primary endpoint:</b> ${v(s.e)}</div>`; };
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const vanc = (r, i) => { const au = (r.authors || []).map((a) => a.n).filter(Boolean); const A = au.length > 6 ? au.slice(0, 6).join(', ') + ', et al' : au.join(', '); const d = String(r.pub_date || '').split('-'); const date = d[0] ? [d[0], d[1] ? MON[+d[1] - 1] : '', d[2] ? +d[2] : ''].filter(Boolean).join(' ') : ''; return `${i + 1}. ${A ? A + '. ' : ''}${String(r.title || '').replace(/\.$/, '')}. ${r.journal ? r.journal + '. ' : ''}${date}${r.doi ? '. doi:' + r.doi : r.pmid ? '. PMID: ' + r.pmid : ''}.`; };
+const risOf = (r) => ['TY  - JOUR', ...(r.authors || []).map((a) => 'AU  - ' + a.n), 'TI  - ' + r.title, 'JO  - ' + (r.journal || ''), 'PY  - ' + String(r.pub_date || '').slice(0, 4), r.doi ? 'DO  - ' + r.doi : '', r.pmid ? 'AN  - PMID ' + r.pmid : '', 'UR  - ' + (r.url || ''), 'ER  - '].filter(Boolean).join('\n');
 const cardHtml = (r, selectable) => `<div class="card"><div>${selectable ? `<input type="checkbox" data-sel="${r.id}" style="width:auto;margin-right:8px" ${sel.has(r.id) ? 'checked' : ''}>` : ''}${kindTag(r)}${r.is_oa ? '<span class="tag t-oa">Open access</span>' : r.kind === 'study' || r.kind === 'guideline' ? '<span class="tag t-cl">No free PDF</span>' : ''}${r.q ? `<span class="tag t-cl" title="SCImago Journal Rank best quartile (2024 edition). Journals not in SJR show no badge.">${r.q}</span>` : ''}${r.cited_by != null ? `<span class="tag t-cl" title="Citations counted by OpenAlex">Cited by ${r.cited_by}</span>` : ''}<span class="m">${esc(r.study_type || '')} · ${esc(r.pub_date || '')} · ${esc(r.journal || '')}</span>${(r.topics || []).includes('h2h') && r.vs ? `<span class="tag t-trial">Compared with: ${esc(r.vs)}</span>` : ''}</div>
 <div class="title">${r._hl || esc(r.title)}</div><div class="m">${r.pmid ? 'PMID ' + esc(r.pmid) : ''} ${r.pmcid ? '· ' + esc(r.pmcid) : ''} ${r.doi ? '· DOI ' + esc(r.doi) : ''} ${r.status ? '· Status: ' + esc(r.status) : ''}</div>
 ${r.kind === 'study' ? snapHtml(r) : ''}<div class="row">${r.pdf_url ? `<a class="btn p" href="${esc(r.pdf_url)}" target="_blank" rel="noopener">Download PDF</a>` : ''}<a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Open source</a><button data-sum="${r.id}">Summary</button><button data-share="${r.id}">Share</button><button data-save="${r.id}">Save</button></div><div id="s${r.id}"></div></div>`;
@@ -162,7 +165,7 @@ async function render() {
     await sb.from('alerts').update({ read: true }).in('record_id', list.map((r) => r.id)).eq('read', false); loadWl();
   } else if (view === 'saved') {
     const { data } = await sb.from('saved').select('record_id,records(*)').order('created_at', { ascending: false }); const list = (data || []).map((s) => s.records).filter(Boolean);
-    m.innerHTML = '<div class="top"><h2>Saved studies</h2></div>' + (list.length ? list.map((r) => cardHtml(r, false)).join('') : '<div class="card m">Nothing saved yet.</div>'); wire(m, list);
+    m.innerHTML = `<div class="top"><h2>Reference library (saved studies)</h2><div class="row" style="margin:0"><button class="p" id="vcopy">Copy Vancouver references</button><button id="vtxt">Download Vancouver (.txt)</button><button id="vris">Download RIS (EndNote / Zotero / Mendeley)</button><button id="vev">Evidence table (CSV)</button></div></div><p class="m">${list.length} saved. Vancouver style as stored: up to 6 authors then et al, title, journal, date, DOI. Volume and page numbers are not stored, so they are left out.</p>` + (list.length ? list.map((r) => cardHtml(r, false)).join('') : '<div class="card m">Nothing saved yet.</div>'); wire(m, list); const VT = () => list.map(vanc).join('\n'); $('vcopy').onclick = async () => { try { await navigator.clipboard.writeText(VT()); $('vcopy').textContent = 'Copied'; } catch (e) { $('vcopy').textContent = 'Copy blocked, use download'; } }; $('vtxt').onclick = () => dlBlob(new Blob([VT()], { type: 'text/plain' }), 'references-vancouver.txt'); $('vris').onclick = () => dlBlob(new Blob([list.map(risOf).join('\n')], { type: 'application/x-research-info-systems' }), 'references.ris'); $('vev').onclick = () => evidenceCsv(list);
   } else if (view === 'compare') await compareView(m);
   else if (view === 'digest') await digestView(m);
   else if (view === 'conf') await confView(m);
@@ -230,7 +233,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261127232634');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261127233235');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -280,14 +283,15 @@ async function sourcesView(m) {
   m.innerHTML = `<div class="top"><h2>Regulator and guideline watch</h2></div><p class="m">The radar checks these pages once a day and alerts you when their content changes. It respects each site's robots.txt. Status shows honestly which sites let the radar read them.</p>` + (rows.length ? rows.map((r) => `<div class="card"><div><span class="tag" style="background:#eef1f8;color:${col[r.status] || '#555'}">${esc(r.status || 'new')}</span><b>${esc(r.name)}</b> <span class="m">${esc(lab[r.region] || r.region)}</span></div><div class="m">Last checked ${ago(r.last_checked)} · last change ${ago(r.last_changed)} ${r.status !== 'ok' && r.note ? '· ' + esc(r.note) : ''}</div><div class="row"><a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Open page</a></div></div>`).join('') : '<div class="card m">The first daily check fills this list.</div>');
 }
 async function loadDocx() { return await import('https://esm.sh/docx@9.5.0'); }
+const evidenceCsv = (list) => { const c = (x) => '"' + String(x ?? '').replace(/"/g, '""') + '"'; const rows = [['Study', 'Year', 'Journal', 'Design (as classified)', 'Participants (from abstract)', 'Duration (from abstract)', 'Primary endpoint (from abstract)', 'Cited by (OpenAlex)', 'Journal quartile (SJR)', 'Link']]; list.forEach((r) => { const s = r.snap || {}; rows.push([r.title, String(r.pub_date || '').slice(0, 4), r.journal, GN[r.grp || 'other'], s.n || 'not stated', s.d || 'not stated', s.e || 'not stated', r.cited_by ?? 'n/a', r.q || 'n/a', r.url]); }); dlBlob(new Blob(['\ufeff' + rows.map((x) => x.map(c).join(',')).join('\n')], { type: 'text/csv' }), 'evidence-table.csv'); };
 const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127232634'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127233235'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127232634');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127233235');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, d, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
