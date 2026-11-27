@@ -73,3 +73,6 @@ drop policy if exists sfda_read on public.sfda_items;
 create policy sfda_read on public.sfda_items for select to authenticated using (public.is_approved());
 grant select on public.sfda_items to authenticated;
 grant select on public.watched_pages to authenticated;
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;

@@ -43,11 +43,11 @@ const PAGES = [
   ['ema-human-new', 'EMA new human medicines', 'https://www.ema.europa.eu/en/human-medicine-new.xml', 'eu'],
   ['ema-news', 'EMA news', 'https://www.ema.europa.eu/en/news.xml', 'eu'],
   ['eda-news', 'Egyptian Drug Authority news', 'https://www.edaegypt.gov.eg/en/', 'eg'],
-  ['oarsi-guidelines', 'OARSI guidelines', 'https://oarsi.org/research/oarsi-guidelines', 'guideline'],
+  ['oarsi-guidelines', 'OARSI guidelines', 'https://oarsi.org/education/oarsi-guidelines', 'guideline'],
   ['esceo-news', 'ESCEO', 'https://www.esceo.org/', 'guideline'],
   ['acr-guidelines', 'ACR clinical practice guidelines', 'https://rheumatology.org/clinical-practice-guidelines', 'guideline'],
   ['eular-recs', 'EULAR recommendations', 'https://www.eular.org/recommendations-management', 'guideline'],
-  ['nice-osteoarthritis', 'NICE osteoarthritis guidance', 'https://www.nice.org.uk/guidance/conditions-and-diseases/musculoskeletal-conditions/osteoarthritis', 'guideline'],
+  ['nice-osteoarthritis', 'NICE osteoarthritis guidance', 'https://www.nice.org.uk/guidance/ng226', 'guideline'],
   ['fda-novel-2026', 'FDA novel drug approvals', 'https://www.fda.gov/drugs/novel-drug-approvals-fda/novel-drug-approvals-2026', 'us'],
 ];
 async function watch() {
