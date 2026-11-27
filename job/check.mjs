@@ -21,7 +21,7 @@ const MAXN = 5000;
 async function pagedEpmc(q, max) {
   let cursor = '*', out = [];
   while (out.length < max) {
-    const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&pageSize=1000&resultType=core&cursorMark=${encodeURIComponent(cursor)}&sort=P_PDATE_D%20desc`;
+    const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q + ' NOT SRC:PAT')}&format=json&pageSize=1000&resultType=core&cursorMark=${encodeURIComponent(cursor)}&sort=P_PDATE_D%20desc`;
     const d = await (await j(u)).json(); const rs = d.resultList?.result || []; out = out.concat(rs.map(mapEpmc));
     if (!rs.length || !d.nextCursorMark || d.nextCursorMark === cursor) break; cursor = d.nextCursorMark;
   }
