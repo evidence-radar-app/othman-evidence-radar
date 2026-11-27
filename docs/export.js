@@ -17,6 +17,7 @@ export function buildDocx(docx, d, items) {
   kids.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: d.label, bold: true, size: 52, color: navy })] }));
   kids.push(new Paragraph({ spacing: { after: 200 }, border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: blue, space: 6 } }, children: [new TextRun({ text: `Evidence summary · ${d.kind === 'area' ? 'Therapy area' : 'Drug'} · Prepared ${today()}`, size: 22, color: grey })] }));
   const cnt = ORDER.map((k) => [k, items.filter((r) => r.kind === k).length]).filter((x) => x[1]);
+  if (d.total && d.total > items.length) kids.push(new Paragraph({ spacing: { after: 120 }, children: [new TextRun({ text: `This file shows ${items.length} of the ${d.total} items stored for this topic (the most recent per section, or the ones you ticked). Tick items in the app to choose your own.`, italics: true, size: 20, color: grey })] }));
   kids.push(new Paragraph({ spacing: { after: 160 }, children: [new TextRun({ text: 'In this summary: ', bold: true, size: 22, color: navy }), new TextRun({ text: cnt.map(([k, n]) => `${n} ${KIND[k].toLowerCase()}`).join(', ') + '.', size: 22 })] }));
   kids.push(new Paragraph({ spacing: { after: 240 }, children: [new TextRun({ text: 'Abstract extracts as published, with links to the source. This is a monitoring summary, not a medical interpretation.', italics: true, size: 20, color: grey })] }));
   for (const k of ORDER) {
