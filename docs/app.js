@@ -55,8 +55,28 @@ function addDrug() {
     const { error } = await sb.from('watchlist').upsert({ drug_key: key, label: name, kind, query: terms.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ') });
     if (error) { alert(error.message); return; }
     await loadWl(); drug = key; view = 'drug'; render();
-    $('main').insertAdjacentHTML('afterbegin', '<div class="card m">Added. Studies, trials, guidelines and regulatory items appear after the next daily check. New items after that trigger a notification.</div>');
+    startFetch(key);
   });
+}
+async function startFetch(key) {
+  try { const { data: { session } } = await sb.auth.getSession(); await fetch(CFG.CHAT_URL.replace('/chat', '/fetchnow'), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.access_token, apikey: CFG.SUPABASE_ANON }, body: JSON.stringify({ drug_key: key }) }); } catch (e) { /* status shows below */ }
+  pollJob(key);
+}
+let pollT = null;
+function pollJob(key) {
+  clearTimeout(pollT);
+  const tick = async () => {
+    const { data: j } = await sb.from('fetch_jobs').select('*').eq('drug_key', key).maybeSingle();
+    const box = $('jobbox');
+    if (view === 'drug' && drug === key && box) {
+      if (j && (j.status === 'queued' || j.status === 'running')) { box.innerHTML = `<div class="card"><b>Fetching everything about this item…</b><div class="m">${esc(j.message || '')} ${j.count ? j.count + ' stored so far' : ''}</div><div class="bar"><i></i></div></div>`; }
+      else if (j && j.status === 'error') box.innerHTML = `<div class="card m" style="color:#b3261e">${esc(j.message)}</div>`;
+      else if (j && j.status === 'done') { box.innerHTML = `<div class="card m">${esc(j.message)}</div>`; if (!window._jobdone?.[key]) { (window._jobdone ||= {})[key] = 1; await render(); return; } }
+    }
+    if (j && (j.status === 'queued' || j.status === 'running' || !j)) pollT = setTimeout(tick, 4000);
+    else if (!j) pollT = setTimeout(tick, 4000);
+  };
+  tick();
 }
 const kindTag = (r) => `<span class="tag t-${r.kind}">${{ study: 'STUDY', guideline: 'GUIDELINE', regulatory: 'REGULATORY', trial: 'TRIAL' }[r.kind] || r.kind}</span>`;
 const cardHtml = (r, selectable) => `<div class="card"><div>${selectable ? `<input type="checkbox" data-sel="${r.id}" style="width:auto;margin-right:8px" ${sel.has(r.id) ? 'checked' : ''}>` : ''}${kindTag(r)}${r.is_oa ? '<span class="tag t-oa">Open access</span>' : r.kind === 'study' || r.kind === 'guideline' ? '<span class="tag t-cl">No free PDF</span>' : ''}<span class="m">${esc(r.study_type || '')} · ${esc(r.pub_date || '')} · ${esc(r.journal || '')}</span></div>
@@ -89,16 +109,18 @@ async function render() {
     wire(m, list); const mr = $('mr'); if (mr) mr.onclick = async () => { await sb.from('alerts').update({ read: true }).eq('read', false); loadWl(); render(); };
   } else if (view === 'drug') {
     const d = wl.find((x) => x.drug_key === drug); if (!d) { view = 'feed'; return render(); }
-    const { data } = await sb.from('records').select('*').eq('drug_key', drug).order('pub_date', { ascending: false }).limit(200);
+    const { data } = await sb.from('records').select('*').eq('drug_key', drug).order('pub_date', { ascending: false }).limit(3000);
     const list = data || []; cache = Object.fromEntries(list.map((r) => [r.id, r]));
     const f = window._f || 'all'; const shown = list.filter((r) => f === 'all' || r.kind === f);
     const n = (k) => list.filter((r) => r.kind === k).length;
     m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="exp">Export summary</button><button id="rm">Remove</button></div></div>
 <div class="m" style="margin-top:6px">${list.length} items stored · ${n('study')} studies · ${n('guideline')} guidelines · ${n('trial')} trials · ${n('regulatory')} regulatory · query: ${esc(d.query)}</div>
-<div class="row">${['all', 'study', 'guideline', 'trial', 'regulatory'].map((k) => `<button data-f="${k}" ${f === k ? 'class="p"' : ''}>${k}</button>`).join('')}</div>` +
-      (shown.length ? shown.map((r) => cardHtml(r, true)).join('') : '<div class="card m">Nothing stored yet. The first daily check fills this page with the last 12 months. Then new items trigger notifications.</div>');
+<div id="jobbox"></div><div class="row">${['all', 'study', 'guideline', 'trial', 'regulatory'].map((k) => `<button data-f="${k}" ${f === k ? 'class="p"' : ''}>${k}</button>`).join('')}</div>` +
+      (shown.length ? shown.slice(0, window._lim || 100).map((r) => cardHtml(r, true)).join('') + (shown.length > (window._lim || 100) ? `<div class="row"><button id="more">Show more (${shown.length - (window._lim || 100)} left)</button></div>` : '') : '<div class="card m">Nothing stored yet. The full backlog is being fetched now, this page fills in by itself.</div>');
     wire(m, list); m.querySelectorAll('[data-sel]').forEach((c) => c.addEventListener('change', () => ($('sc').textContent = sel.size)));
     m.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { window._f = b.dataset.f; render(); }));
+    pollJob(drug); if ($('more')) $('more').onclick = () => { window._lim = (window._lim || 100) + 200; render(); };
+    m.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => (window._lim = 100)));
     $('ppt').onclick = () => buildPpt(d, list); $('exp').onclick = () => exportSummary(d, list);
     $('rm').onclick = async () => { if (confirm('Remove this from your list?')) { await sb.from('watchlist').delete().eq('drug_key', drug); drug = null; view = 'feed'; await loadWl(); render(); } };
     await sb.from('alerts').update({ read: true }).in('record_id', list.map((r) => r.id)).eq('read', false); loadWl();

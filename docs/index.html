@@ -30,7 +30,7 @@ button.p{background:#1f3a73;color:#fff;border-color:#1f3a73}button:disabled{opac
 dialog{border:0;border-radius:14px;padding:0;box-shadow:0 10px 40px #0005;max-width:420px;width:92vw}dialog::backdrop{background:#0b1f3f99}.dlg{padding:22px}.dlg h3{margin:0 0 10px}.seg{display:flex;gap:16px;margin:6px 0}.seg input{width:auto;margin-right:6px}
 .mtop{display:none}
 @media(max-width:760px){#app{flex-direction:column}.mtop{display:flex;align-items:center;justify-content:space-between;background:#0b1f3f;padding:10px 14px;position:sticky;top:0;z-index:5}.mtop button{background:#13335e;color:#fff;border-color:#2a4f86}.side{display:none;width:100%}.side.open{display:block}.main{padding:14px}}
-</style></head><body>
+.bar{height:6px;background:#e3e8f4;border-radius:4px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:40%;background:#2f5fd0;animation:bar 1.2s infinite ease-in-out}@keyframes bar{0%{margin-left:-40%}100%{margin-left:100%}}</style></head><body>
 <div id="auth" class="hide"><div class="logo"><img src="icon-192.png" alt="Othman Evidence Radar logo"><div><b>Othman Evidence Radar</b><small>Medical Affairs</small></div></div><p style="text-align:center">Evidence monitoring for Medical Affairs</p>
 <input id="em" type="email" placeholder="Email" autocomplete="email"><input id="pw" type="password" placeholder="Password (min 8)" autocomplete="current-password">
 <input id="nm" class="hide" placeholder="Your name"><div class="row"><button class="p" id="go">Sign in</button><button id="sw">Create account</button></div><div id="am" class="msg"></div></div>
