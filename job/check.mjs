@@ -44,6 +44,7 @@ async function guidelinesEpmc(w) {
     out.push({ ...r, kind: 'guideline', study_type: 'Guideline / recommendations', abstract: `[Verified: "${term}" matched in the ${where}.${sn}]\n` + (r.abstract || '') });
   };
   cand.forEach(check);
+  if (cand.length > 60) { const keep = out.filter((r) => /matched in the title\/abstract/.test(r.abstract.slice(0, 80))); out.length = 0; out.push(...keep); }
   return out;
 }
 async function trials(w) {
@@ -130,7 +131,7 @@ for (const d of drugs.values()) {
   const fresh = first ? recs : recs.filter((r) => !have.has(r.uid));
   if (!fresh.length) { await setJob('done', 'Up to date.', recs.length); continue; }
   let ins = [], e2 = null;
-  for (let i = 0; i < fresh.length; i += 500) { const r = await sb.from('records').upsert(fresh.slice(i, i + 500), { onConflict: 'uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key'); if (r.error) { e2 = r.error; break; } ins = ins.concat(r.data); await setJob('running', `Stored ${ins.length} of ${fresh.length}…`, ins.length); }
+  for (let i = 0; i < fresh.length; i += 150) { let r = await sb.from('records').upsert(fresh.slice(i, i + 150), { onConflict: 'uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key'); if (r.error) r = await sb.from('records').upsert(fresh.slice(i, i + 150), { onConflict: 'uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key'); if (r.error) { e2 = r.error; break; } ins = ins.concat(r.data); await setJob('running', `Stored ${ins.length} of ${fresh.length}…`, ins.length); }
   if (e2) { log.push('insert error ' + e2.message); await setJob('error', 'Storing failed: ' + e2.message, ins.length); continue; }
   log.push(`${d.key}: ${ins.length} new (first run: ${first})`);
   if (first) { await setJob('done', `Done. ${ins.length} items stored (full backlog). Alerts start from now.`, ins.length); continue; } // backfill, no alerts
