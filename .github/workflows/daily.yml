@@ -25,6 +25,11 @@ jobs:
           VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
           VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
           VAPID_SUBJECT: mailto:admin@example.com
+      - name: citations (OpenAlex, incremental)
+        continue-on-error: true
+        run: cd job && node cites.mjs
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       - name: keep schedule alive
         run: |
           date -u > .heartbeat
