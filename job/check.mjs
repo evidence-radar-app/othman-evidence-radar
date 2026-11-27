@@ -70,6 +70,31 @@ async function sfdaMatch(w) {
   }
   return out;
 }
+const dmy = (d) => { const m = (d || '').match(/(\d\d)\/(\d\d)\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+const wordIn = (hay, terms) => terms.some((t) => new RegExp('(^|[^a-z0-9])' + t.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)').test((hay || '').toLowerCase()));
+async function emaData(w) {
+  const terms = termsOf(w); const out = [];
+  const ref = await (await j('https://www.ema.europa.eu/en/documents/report/referrals-output-json-report_en.json')).json();
+  for (const r of ref.data || []) if (wordIn(`${r.referral_name} ${r.international_non_proprietary_name_inn_common_name} ${r.associated_names_centrally_authorised_medicines} ${r.associated_names_non_centrally_authorised_medicines}`, terms))
+    out.push({ uid: `emaref:${r.reference_number}`, kind: 'regulatory', title: `EMA referral: ${r.referral_name} (${r.referral_type}, ${r.current_status})`, pub_date: dmy(r.last_updated_date) || dmy(r.first_published_date), study_type: 'EMA referral', journal: 'EMA', is_oa: false, url: r.referral_url, status: r.current_status,
+      abstract: `Reference ${r.reference_number}. Started ${r.procedure_start_date || 'n/a'}. Recommendation: ${r.prac_recommendation || 'n/a'} (${r.prac_recommendation_date || ''}). EC decision: ${r.european_commission_decision_date || 'n/a'}. Products: ${r.associated_names_non_centrally_authorised_medicines || r.associated_names_centrally_authorised_medicines || 'n/a'}.` });
+  const med = await (await j('https://www.ema.europa.eu/en/documents/report/medicines-output-medicines_json-report_en.json')).json();
+  for (const r of med.data || []) if (r.category === 'Human' && wordIn(`${r.active_substance} ${r.international_non_proprietary_name_common_name} ${r.name_of_medicine}`, terms))
+    out.push({ uid: `emamed:${r.ema_product_number}`, kind: 'regulatory', title: `EMA medicine: ${r.name_of_medicine} (${r.medicine_status})`, pub_date: dmy(r.last_updated_date) || dmy(r.marketing_authorisation_date), study_type: 'EMA medicine', journal: 'EMA', is_oa: false, url: r.medicine_url, status: r.medicine_status,
+      abstract: `Active substance: ${r.active_substance}. MA holder: ${r.marketing_authorisation_developer_applicant_holder || 'n/a'}. Authorised: ${r.marketing_authorisation_date || 'n/a'}. Indication: ${(r.therapeutic_indication || '').slice(0, 500)}` });
+  return out;
+}
+async function openfda(w) {
+  const out = [];
+  for (const t of termsOf(w).slice(0, 4)) {
+    try {
+      const r = await fetch(`https://api.fda.gov/drug/drugsfda.json?search=openfda.generic_name:%22${encodeURIComponent(t)}%22&limit=20`); if (!r.ok) continue; const d = await r.json();
+      for (const x of d.results || []) { const sub = (x.submissions || []).filter((s) => s.submission_status_date).sort((a, b) => b.submission_status_date.localeCompare(a.submission_status_date))[0];
+        out.push({ uid: `fda:${x.application_number}`, kind: 'regulatory', title: `FDA ${x.application_number}: ${(x.products?.[0]?.brand_name) || t} (${x.sponsor_name})`, pub_date: sub ? sub.submission_status_date.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') : null, study_type: 'FDA application', journal: 'FDA (Drugs@FDA)', is_oa: false, url: `https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=overview.process&ApplNo=${x.application_number.replace(/\D/g, '')}`, status: sub?.submission_status, abstract: `Sponsor: ${x.sponsor_name}. Latest submission: ${sub ? sub.submission_type + ' ' + sub.submission_status : 'n/a'}.` }); }
+    } catch (e) { /* none */ }
+  }
+  return out;
+}
 async function ema(w) {
   const t = await (await j('https://www.ema.europa.eu/en/news.xml')).text();
   const terms = w.query.toLowerCase().split(/\s+or\s+|\s+/).map((x) => x.replace(/["()]/g, '')).filter((x) => x.length > 4 && x !== 'and');
@@ -91,13 +116,14 @@ const perUser = new Map();
 for (const d of drugs.values()) {
   const { data: jb } = await sb.from('fetch_jobs').select('status').eq('drug_key', d.key).maybeSingle();
   const first = jb?.status !== 'done';
-  const setJob = (status, message, count) => sb.from('fetch_jobs').upsert({ drug_key: d.key, status, message, count: count ?? 0, updated_at: new Date().toISOString() });
+  const setJob = (status, message, count) => sb.from('fetch_jobs').upsert({ drug_key: d.key, status, message, count: count ?? 0, checked: d.checked || null, updated_at: new Date().toISOString() });
   await setJob('running', first ? 'Fetching the full backlog: studies, trials, guidelines, EMA, SFDA…' : 'Checking for new items…');
   d.since = first ? null : new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10); d.incremental = !first;
   let recs = [];
-  for (const [name, fn] of [['guideline', guidelinesEpmc], ['epmc', epmc], ['trials', trials], ['ema', ema], ['sfda', sfdaMatch]]) {
+  for (const [name, fn] of [['guideline', guidelinesEpmc], ['epmc', epmc], ['trials', trials], ['ema-news', ema], ['ema-data', emaData], ['fda', openfda], ['sfda', sfdaMatch]]) {
     try { const r = await fn(d); recs = recs.concat(r); log.push(`${d.key}/${name}: ${r.length}`); } catch (e) { log.push(`${d.key}/${name}: ERROR ${e.message}`); }
   }
+  d.checked = log.filter((l) => l.startsWith(d.key + '/')).map((l) => l.slice(d.key.length + 1)).join('; ');
   const seen = new Set(); recs = recs.filter((r) => !seen.has(r.uid) && seen.add(r.uid)).map((r) => ({ ...r, drug_key: d.key }));
   if (!recs.length) { await setJob('done', 'Finished. Nothing found for this term.', 0); continue; }
   const have = new Set(); for (let i = 0; i < recs.length; i += 100) { const { data: ex } = await sb.from('records').select('uid').in('uid', recs.slice(i, i + 100).map((r) => r.uid)); (ex || []).forEach((x) => have.add(x.uid)); }
