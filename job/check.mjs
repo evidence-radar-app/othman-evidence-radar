@@ -5,7 +5,7 @@ const hasPush = !!process.env.VAPID_PRIVATE;
 if (hasPush) webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', process.env.VAPID_PUBLIC, process.env.VAPID_PRIVATE);
 const log = [];
 const j = async (u) => { const r = await fetch(u, { headers: { 'user-agent': 'OthmanEvidenceRadar/1.0' } }); if (!r.ok) throw new Error(r.status + ' ' + u); return r; };
-const clean = (s) => (s || '').replace(/<[^>]+>/g, '').replace(/&lt;|&gt;|&amp;/g, (m) => ({ '&lt;': '<', '&gt;': '>', '&amp;': '&' }[m])).trim();
+const clean = (s) => (s || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/<[^>]+>/g, '').trim();
 
 const ta = (w) => '(' + w.query.split(/\s+OR\s+/i).map((t) => `TITLE_ABS:${t.trim()}`).join(' OR ') + ')';
 async function epmc(w) {
