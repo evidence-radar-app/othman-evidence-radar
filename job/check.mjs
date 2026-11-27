@@ -118,6 +118,28 @@ async function ema(w) {
   return out;
 }
 
+const AREA = { silodosin: ['benign prostatic hyperplasia', 'benign prostatic enlargement', 'BPH', 'lower urinary tract symptoms', 'LUTS', 'alpha-blocker'], diacerein: ['osteoarthritis'], tiotropium: ['COPD', 'chronic obstructive pulmonary disease', 'long-acting muscarinic antagonist'] };
+const areaOf = (w) => AREA[w.key] || [];
+async function areaGuidelines(w) { const a = areaOf(w); if (!a.length) return []; const r = await guidelinesEpmc({ ...w, since: null, query: a.map((x) => `"${x}"`).join(' OR ') }); return r.filter((x) => x.kind === 'guideline').slice(0, 150); }
+const FEEDS = [['MHRA drug and device alerts', 'https://www.gov.uk/drug-device-alerts.atom'], ['MHRA news', 'https://www.gov.uk/search/news-and-communications.atom?organisations%5B%5D=medicines-and-healthcare-products-regulatory-agency'], ['MedPage Today', 'https://www.medpagetoday.com/rss/headlines.xml'], ['Pharmaceutical Technology', 'https://www.pharmaceutical-technology.com/feed/'], ['BioPharma Dive', 'https://www.biopharmadive.com/feeds/news/'], ['News-Medical', 'https://www.news-medical.net/syndication.axd?format=rss']];
+const feedCache = new Map();
+const parseFeed = (xml, src) => { const out = []; for (const m of xml.matchAll(/<(item|entry)[ >]([\s\S]*?)<\/\1>/g)) { const it = m[2]; const g = (t) => (it.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`)) || [])[1] || '';
+  const strip = (x) => clean(x.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;[^&]*?&gt;/g, ' ')).replace(/\s+/g, ' ');
+  const link = (it.match(/<link[^>]*href="([^"]+)"/) || [])[1] || strip(g('link')); const dt = g('pubDate') || g('updated') || g('published'); let d = null; try { d = dt ? new Date(dt.trim()).toISOString().slice(0, 10) : null; } catch (e) { /* none */ }
+  const srcTag = strip(g('source')); out.push({ title: strip(g('title')), link, desc: strip(g('description') || g('summary') || g('content')).slice(0, 600), date: d, src: srcTag || src }); } return out; };
+async function getFeed(name, url) { if (!feedCache.has(url)) feedCache.set(url, (async () => { try { const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 OthmanEvidenceRadar/1.0' } }); if (!r.ok) throw new Error(r.status); return parseFeed(await r.text(), name); } catch (e) { log.push(`news feed ${name}: ERROR ${e.message}`); return []; } })()); return feedCache.get(url); }
+async function news(w) {
+  const terms = termsOf(w).concat(areaOf(w)); const cutoff = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10); let items = [];
+  for (const [n, u] of FEEDS) items = items.concat(await getFeed(n, u));
+  for (const t of terms.slice(0, 10)) items = items.concat(await getFeed('Google News', `https://news.google.com/rss/search?q=${encodeURIComponent('"' + t + '"')}&hl=en-US&gl=US&ceid=US:en`));
+  const out = [], seen = new Set();
+  for (const x of items) { if (!x.title || !x.link || (x.date && x.date < cutoff)) continue;
+    if (!wordIn(x.title + ' ' + x.desc, terms) || /BPH Energy|ASX:\s*BPH/i.test(x.title + ' ' + x.desc)) continue;
+    const nk = x.title.toLowerCase().replace(/ - [^-]{2,40}$/, '').replace(/[^a-z0-9]+/g, ' ').trim(); if (seen.has(nk)) continue; seen.add(nk);
+    out.push({ uid: 'news:' + nk.slice(0, 120), kind: 'news', title: x.title, pub_date: x.date, study_type: 'News', journal: x.src, is_oa: false, url: x.link, abstract: x.desc }); }
+  return out;
+}
+
 let wlq = sb.from('watchlist').select('user_id,drug_key,label,query'); if (process.env.ONLY_KEY) wlq = wlq.eq('drug_key', process.env.ONLY_KEY);
 const { data: wl, error } = await wlq;
 if (error) throw error;
@@ -131,7 +153,7 @@ for (const d of drugs.values()) {
   await setJob('running', first ? 'Fetching the full backlog: studies, trials, guidelines, EMA, SFDA…' : 'Checking for new items…');
   d.since = first ? null : new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10); d.incremental = !first;
   let recs = [];
-  for (const [name, fn] of [['guideline', guidelinesEpmc], ['epmc', epmc], ['trials', trials], ['ema-news', ema], ['ema-data', emaData], ['fda', openfda], ['fda-safety', fdaSafety], ['sfda', sfdaMatch]]) {
+  for (const [name, fn] of [['guideline', guidelinesEpmc], ['area-guidelines', areaGuidelines], ['epmc', epmc], ['trials', trials], ['ema-news', ema], ['ema-data', emaData], ['fda', openfda], ['fda-safety', fdaSafety], ['sfda', sfdaMatch], ['news', news]]) {
     try { const r = await fn(d); recs = recs.concat(r); log.push(`${d.key}/${name}: ${r.length}`); } catch (e) { log.push(`${d.key}/${name}: ERROR ${e.message}`); }
   }
   d.checked = log.filter((l) => l.startsWith(d.key + '/')).map((l) => l.slice(d.key.length + 1)).join('; ');
@@ -146,7 +168,7 @@ for (const d of drugs.values()) {
   if (e2) { log.push('insert error ' + e2.message); await setJob('error', 'Storing failed: ' + e2.message, ins.length); continue; }
   ins = ins.filter((r) => r.rel !== 'weak');
   log.push(`${d.key}: ${ins.length} new (first run: ${first})`);
-  if (first) { await setJob('done', `Done. ${ins.length} items stored (full backlog). Alerts start from now.`, ins.length); continue; } // backfill, no alerts
+  if (first || process.env.NO_ALERTS) { await setJob('done', `Done. ${ins.length} items stored (full backlog). Alerts start from now.`, ins.length); continue; } // backfill, no alerts
   await setJob('done', `Done. ${ins.length} new items.`, ins.length);
   for (const u of d.users) { const rows = ins.map((r) => ({ user_id: u, record_id: r.id })); await sb.from('alerts').upsert(rows, { onConflict: 'user_id,record_id', ignoreDuplicates: true });
     const p = perUser.get(u) || {}; for (const r of ins) { (p[d.label] ||= []).push(r); } perUser.set(u, p); }
@@ -154,8 +176,8 @@ for (const d of drugs.values()) {
 let sent = 0, failed = 0;
 if (hasPush) for (const [u, p] of perUser) {
   const { data: subs } = await sb.from('push_subs').select('endpoint,sub').eq('user_id', u);
-  const parts = Object.entries(p).map(([lab, rs]) => { const g = rs.filter((r) => r.kind === 'guideline').length, s = rs.filter((r) => r.kind === 'study').length, t = rs.filter((r) => r.kind === 'trial').length, g2 = rs.filter((r) => r.kind === 'regulatory').length;
-    return `${lab}: ` + [g && `${g} guideline${g > 1 ? 's' : ''}`, s && `${s} new stud${s > 1 ? 'ies' : 'y'}`, t && `${t} trial update${t > 1 ? 's' : ''}`, g2 && `${g2} regulatory`].filter(Boolean).join(', '); });
+  const parts = Object.entries(p).map(([lab, rs]) => { const g = rs.filter((r) => r.kind === 'guideline').length, s = rs.filter((r) => r.kind === 'study').length, t = rs.filter((r) => r.kind === 'trial').length, g2 = rs.filter((r) => r.kind === 'regulatory').length, nw = rs.filter((r) => r.kind === 'news').length;
+    return `${lab}: ` + [g && `${g} guideline${g > 1 ? 's' : ''}`, s && `${s} new stud${s > 1 ? 'ies' : 'y'}`, t && `${t} trial update${t > 1 ? 's' : ''}`, g2 && `${g2} regulatory`, nw && `${nw} news`].filter(Boolean).join(', '); });
   const hasG = Object.values(p).flat().some((r) => r.kind === 'guideline');
   const payload = JSON.stringify({ title: hasG ? 'Guideline update' : 'New evidence', body: parts.join(' | '), url: './' });
   for (const s of subs || []) { try { await webpush.sendNotification(s.sub, payload); sent++; } catch (e) { failed++; if ([404, 410].includes(e.statusCode)) await sb.from('push_subs').delete().eq('endpoint', s.endpoint); } }
