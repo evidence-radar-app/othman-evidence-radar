@@ -95,6 +95,17 @@ async function openfda(w) {
   }
   return out;
 }
+async function fdaSafety(w) {
+  const out = [];
+  for (const t of termsOf(w).slice(0, 4)) {
+    try {
+      const r = await fetch(`https://api.fda.gov/drug/enforcement.json?search=openfda.generic_name:%22${encodeURIComponent(t)}%22&limit=50`); if (!r.ok) continue; const d = await r.json();
+      for (const x of d.results || []) { const dt = x.report_date ? x.report_date.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') : null;
+        out.push({ uid: `fdaenf:${x.recall_number}`, kind: 'regulatory', title: `Safety: FDA recall (${x.classification || 'n/a'}) ${(x.product_description || t).slice(0, 110)}`, pub_date: dt, study_type: 'Safety: FDA recall', journal: 'FDA (Enforcement)', is_oa: false, url: `https://open.fda.gov/apis/drug/enforcement/`, status: x.status, abstract: `Reason: ${x.reason_for_recall || 'n/a'}. Firm: ${x.recalling_firm || 'n/a'}. Status: ${x.status}. Class: ${x.classification}. Distribution: ${(x.distribution_pattern || '').slice(0, 150)}.` }); }
+    } catch (e) { /* none */ }
+  }
+  return out;
+}
 async function ema(w) {
   const t = await (await j('https://www.ema.europa.eu/en/news.xml')).text();
   const terms = w.query.toLowerCase().split(/\s+or\s+|\s+/).map((x) => x.replace(/["()]/g, '')).filter((x) => x.length > 4 && x !== 'and');
@@ -120,7 +131,7 @@ for (const d of drugs.values()) {
   await setJob('running', first ? 'Fetching the full backlog: studies, trials, guidelines, EMA, SFDA…' : 'Checking for new items…');
   d.since = first ? null : new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10); d.incremental = !first;
   let recs = [];
-  for (const [name, fn] of [['guideline', guidelinesEpmc], ['epmc', epmc], ['trials', trials], ['ema-news', ema], ['ema-data', emaData], ['fda', openfda], ['sfda', sfdaMatch]]) {
+  for (const [name, fn] of [['guideline', guidelinesEpmc], ['epmc', epmc], ['trials', trials], ['ema-news', ema], ['ema-data', emaData], ['fda', openfda], ['fda-safety', fdaSafety], ['sfda', sfdaMatch]]) {
     try { const r = await fn(d); recs = recs.concat(r); log.push(`${d.key}/${name}: ${r.length}`); } catch (e) { log.push(`${d.key}/${name}: ERROR ${e.message}`); }
   }
   d.checked = log.filter((l) => l.startsWith(d.key + '/')).map((l) => l.slice(d.key.length + 1)).join('; ');
