@@ -137,12 +137,12 @@ for (const d of drugs.values()) {
   d.checked = log.filter((l) => l.startsWith(d.key + '/')).map((l) => l.slice(d.key.length + 1)).join('; ');
   const seen = new Set(); recs = recs.filter((r) => !seen.has(r.uid) && seen.add(r.uid)).map((r) => ({ ...r, drug_key: d.key }));
   if (!recs.length) { await setJob('done', 'Finished. Nothing found for this term.', 0); continue; }
-  const have = new Set(); for (let i = 0; i < recs.length; i += 100) { const { data: ex } = await sb.from('records').select('uid').in('uid', recs.slice(i, i + 100).map((r) => r.uid)); (ex || []).forEach((x) => have.add(x.uid)); }
-  for (const g of recs.filter((r) => r.kind === 'guideline' && have.has(r.uid))) await sb.from('records').update({ kind: 'guideline', study_type: g.study_type, abstract: g.abstract }).eq('uid', g.uid);
+  const DK = d.key; const have = new Set(); for (let i = 0; i < recs.length; i += 100) { const { data: ex } = await sb.from('records').select('uid').eq('drug_key', DK).in('uid', recs.slice(i, i + 100).map((r) => r.uid)); (ex || []).forEach((x) => have.add(x.uid)); }
+  for (const g of recs.filter((r) => r.kind === 'guideline' && have.has(r.uid))) await sb.from('records').update({ kind: 'guideline', study_type: g.study_type, abstract: g.abstract }).eq('uid', g.uid).eq('drug_key', DK);
   const fresh = first ? recs : recs.filter((r) => !have.has(r.uid));
   if (!fresh.length) { await setJob('done', 'Up to date.', recs.length); continue; }
   let ins = [], e2 = null;
-  for (let i = 0; i < fresh.length; i += 150) { let r = await sb.from('records').upsert(fresh.slice(i, i + 150), { onConflict: 'uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key,rel'); if (r.error) r = await sb.from('records').upsert(fresh.slice(i, i + 150), { onConflict: 'uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key,rel'); if (r.error) { e2 = r.error; break; } ins = ins.concat(r.data); await setJob('running', `Stored ${ins.length} of ${fresh.length}…`, ins.length); }
+  for (let i = 0; i < fresh.length; i += 150) { let r = await sb.from('records').upsert(fresh.slice(i, i + 150), { onConflict: 'drug_key,uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key,rel'); if (r.error) r = await sb.from('records').upsert(fresh.slice(i, i + 150), { onConflict: 'drug_key,uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key,rel'); if (r.error) { e2 = r.error; break; } ins = ins.concat(r.data); await setJob('running', `Stored ${ins.length} of ${fresh.length}…`, ins.length); }
   if (e2) { log.push('insert error ' + e2.message); await setJob('error', 'Storing failed: ' + e2.message, ins.length); continue; }
   ins = ins.filter((r) => r.rel !== 'weak');
   log.push(`${d.key}: ${ins.length} new (first run: ${first})`);
