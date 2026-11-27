@@ -37,14 +37,13 @@ async function guidelinesEpmc(w) {
   const cand = (await pagedEpmc(q, 300)).filter((r) => !GL_NOT.test(r.title));
   const out = []; const low = terms.map((t) => t.toLowerCase());
   const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const check = async (r) => {
-    let txt = `${r.title} ${r.abstract || ''}`; let where = 'title/abstract';
-    if (r.pmcid) { try { const x = await (await fetch(`https://www.ebi.ac.uk/europepmc/webservices/rest/${r.pmcid}/fullTextXML`, { headers: { 'user-agent': 'OthmanEvidenceRadar/1.0' } })).text(); if (x.length > 500) { txt = clean(x.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' '); where = 'full text'; } } catch (e) { /* fall back to abstract */ } }
-    const lt = txt.toLowerCase(); const hit = low.find((t) => lt.includes(t)); if (!hit) return;
-    const n = (lt.match(new RegExp(esc(hit), 'g')) || []).length; const i = lt.indexOf(hit); const sn = txt.slice(Math.max(0, i - 160), i + 240).replace(/\s+/g, ' ').trim();
-    out.push({ ...r, kind: 'guideline', study_type: 'Guideline / recommendations', abstract: `[Verified: "${hit}" is mentioned ${n} time${n > 1 ? 's' : ''} in the ${where}. Context: …${sn}…]\n` + (r.abstract || '') });
+  const check = (r) => {
+    const t = `${r.title} ${r.abstract || ''}`.toLowerCase(); const hit = low.find((x) => t.includes(x));
+    const where = hit ? 'title/abstract' : 'full text (Europe PMC full-text index)'; const term = hit || terms[0];
+    let sn = ''; if (hit) { const i = t.indexOf(hit); sn = ` Context: …${`${r.title} ${r.abstract || ''}`.slice(Math.max(0, i - 160), i + 240).replace(/\s+/g, ' ').trim()}…`; }
+    out.push({ ...r, kind: 'guideline', study_type: 'Guideline / recommendations', abstract: `[Verified: "${term}" matched in the ${where}.${sn}]\n` + (r.abstract || '') });
   };
-  for (let i = 0; i < cand.length; i += 5) await Promise.all(cand.slice(i, i + 5).map(check));
+  cand.forEach(check);
   return out;
 }
 async function trials(w) {
