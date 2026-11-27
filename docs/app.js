@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128000553';
-import { pick } from './export.js?v=20261128000553';
+import { CFG } from './config.js?v=20261128001352';
+import { pick } from './export.js?v=20261128001352';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -43,7 +43,7 @@ async function loadWl() {
   const { data: al } = await sb.from('alerts').select('record_id,read,records(drug_key,rel)').eq('read', false);
   const cnt = {}; (al || []).forEach((a) => { const k = a.records?.rel === 'weak' ? null : a.records?.drug_key; if (k) cnt[k] = (cnt[k] || 0) + 1; });
   $('wl').innerHTML = wl.map((d) => `<div class="nav ${drug === d.drug_key ? 'on' : ''}" data-d="${esc(d.drug_key)}"><span>${d.kind === 'area' ? '◎ ' : ''}${esc(d.label)}</span>${cnt[d.drug_key] ? `<span class="badge">${cnt[d.drug_key]}</span>` : ''}</div>`).join('') + '<div class="nav" id="adddrug" style="border:1px dashed #5b6f9e;justify-content:center;color:#9fb0d8">+ Add drug or therapy area</div>';
-  $('wl').querySelectorAll('[data-d]').forEach((n) => (n.onclick = () => { drug = n.dataset.d; view = 'drug'; window._sr = null; window._s = null; render(); }));
+  $('wl').querySelectorAll('[data-d]').forEach((n) => (n.onclick = () => { drug = n.dataset.d; view = 'drug'; sel.clear(); window._sr = null; window._s = null; render(); }));
   $('adddrug').onclick = addDrug;
   const tot = (al || []).length; $('ub').textContent = tot; $('ub').classList.toggle('hide', !tot);
   if (me?.role === 'admin') { const { count } = await sb.from('profiles').select('id', { count: 'exact', head: true }).eq('status', 'pending'); $('pb').textContent = count; $('pb').classList.toggle('hide', !count); }
@@ -59,7 +59,7 @@ function addDrug() {
     const key = (kind === 'area' ? 'area-' : '') + name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const { error } = await sb.from('watchlist').upsert({ drug_key: key, label: name, kind, query: terms.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ') });
     if (error) { alert(error.message); return; }
-    await loadWl(); drug = key; view = 'drug'; render();
+    await loadWl(); drug = key; view = 'drug'; sel.clear(); render();
     startFetch(key);
   });
 }
@@ -103,7 +103,7 @@ const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','
 const vanc = (r, i) => { const au = (r.authors || []).map((a) => a.n).filter(Boolean); const A = au.length > 6 ? au.slice(0, 6).join(', ') + ', et al' : au.join(', '); const d = String(r.pub_date || '').split('-'); const date = d[0] ? [d[0], d[1] ? MON[+d[1] - 1] : '', ''].filter(Boolean).join(' ') : ''; return `${i + 1}. ${A ? A + '. ' : ''}${String(r.title || '').replace(/\.$/, '')}. ${r.journal ? r.journal + '. ' : ''}${date}${r.doi ? '. doi:' + r.doi : r.pmid ? '. PMID: ' + r.pmid : ''}.`; };
 const risOf = (r) => ['TY  - JOUR', ...(r.authors || []).filter((a) => a.n).map((a) => 'AU  - ' + a.n), 'TI  - ' + r.title, 'JO  - ' + (r.journal || ''), 'PY  - ' + String(r.pub_date || '').slice(0, 4), r.doi ? 'DO  - ' + r.doi : '', r.pmid ? 'AN  - PMID ' + r.pmid : '', 'UR  - ' + (r.url || ''), 'ER  - '].filter(Boolean).join('\n');
 const cardHtml = (r, selectable) => `<div class="card"><div>${selectable ? `<input type="checkbox" data-sel="${r.id}" style="width:auto;margin-right:8px" ${sel.has(r.id) ? 'checked' : ''}>` : ''}${kindTag(r)}${r.is_oa ? '<span class="tag t-oa">Open access</span>' : r.kind === 'study' || r.kind === 'guideline' ? '<span class="tag t-cl">No free PDF</span>' : ''}${r.q ? `<span class="tag t-cl" title="SCImago Journal Rank best quartile (2024 edition). Journals not in SJR show no badge.">${r.q}</span>` : ''}${r.cited_by != null ? `<span class="tag t-cl" title="Citations counted by OpenAlex">Cited by ${r.cited_by}</span>` : ''}<span class="m">${esc(r.study_type || '')} · ${esc(r.pub_date || '')} · ${esc(r.journal || '')}</span>${(r.topics || []).includes('h2h') && r.vs ? `<span class="tag t-trial">Compared with: ${esc(r.vs)}</span>` : ''}</div>
-<div class="title">${r._hl || esc(r.title)}</div><div class="m">${r.pmid ? 'PMID ' + esc(r.pmid) : ''} ${r.pmcid ? '· ' + esc(r.pmcid) : ''} ${r.doi ? '· DOI ' + esc(r.doi) : ''} ${r.status ? '· Status: ' + esc(r.status) : ''}</div>
+<div class="title">${r._hl || esc(r.title)}</div><div class="m">${r.pmid ? 'PMID ' + esc(r.pmid) : ''} ${r.pmcid ? '· ' + esc(r.pmcid) : ''} ${r.doi ? '· DOI ' + esc(r.doi) : ''} ${r.status ? '· Status: ' + esc(({ AP: 'Approved (AP)', TA: 'Tentatively approved (TA)' })[r.status] || r.status) : ''}</div>
 ${r.kind === 'study' ? snapHtml(r) : ''}<div class="row">${r.pdf_url ? `<a class="btn p" href="${esc(r.pdf_url)}" target="_blank" rel="noopener">Download PDF</a>` : ''}<a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Open source</a><button data-sum="${r.id}">Summary</button><button data-share="${r.id}">Share</button><button data-save="${r.id}">Save</button></div><div id="s${r.id}"></div></div>`;
 function summaryText(r) {
   const sents = (r.abstract || '').split(/(?<=[.!?])\s+/).filter(Boolean); const concl = sents.slice(-2).join(' ');
@@ -183,7 +183,7 @@ async function homeView(m) {
     return `<div class="hc" data-hd="${esc(d.drug_key)}">${unread[d.drug_key] ? `<span class="new">${unread[d.drug_key]} new</span>` : ''}<h3>${d.kind === 'area' ? '◎ ' : ''}${esc(d.label)}</h3><div class="m">${d.kind === 'area' ? 'Therapy area' : 'Drug'}</div><div class="n"><span><b>${count || 0}</b>items</span><span><b>${unread[d.drug_key] || 0}</b>new alerts</span></div><div class="l">${busy ? 'Fetching the full backlog…' : l ? `<span class="m">Latest · ${esc(l.pub_date || '')} · ${esc(l.kind)}</span><br>${esc(l.title.slice(0, 120))}` : 'Nothing stored yet.'}</div></div>`;
   }));
   m.innerHTML = `<div class="top"><h2>Home</h2></div><p class="m">${wl.length ? 'Tap a card to open everything stored for it.' : 'You are not following anything yet.'}</p><div class="hg">${cards.join('')}<div class="hc" id="hadd" style="display:flex;align-items:center;justify-content:center;border-style:dashed;color:#2f5fd0;min-height:140px">+ Add drug or therapy area</div></div>`;
-  m.querySelectorAll('[data-hd]').forEach((c) => (c.onclick = () => { drug = c.dataset.hd; view = 'drug'; render(); }));
+  m.querySelectorAll('[data-hd]').forEach((c) => (c.onclick = () => { drug = c.dataset.hd; view = 'drug'; sel.clear(); render(); }));
   $('hadd').onclick = addDrug;
   if (wl.some((d) => false)) return;
 }
@@ -233,7 +233,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128000553');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128001352');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -288,10 +288,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128000553'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128001352'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128000553');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128001352');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
