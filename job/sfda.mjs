@@ -29,7 +29,8 @@ async function sfdaList(list, url, maxPages) {
 async function sfdaNews() {
   try {
     const html = await get('https://sfda.gov.sa/en/news'); const out = new Map();
-    for (const m of html.matchAll(/<a[^>]+href="(\/en\/news\/\d+|https:\/\/sfda\.gov\.sa\/en\/news\/\d+)"[^>]*>([\s\S]*?)<\/a>/gi)) { const t = txt(m[2]); const u = m[1].startsWith('http') ? m[1] : 'https://sfda.gov.sa' + m[1]; if (t.length > 15 && !out.has(u)) out.set(u, t); }
+    for (const m of html.matchAll(/<a\s[^>]*href=["']([^"']*\/news\/\d+)["'][^>]*>([\s\S]*?)<\/a>/gi)) { const t = txt(m[2]); const u = m[1].startsWith('http') ? m[1] : 'https://sfda.gov.sa' + (m[1].startsWith('/') ? '' : '/') + m[1]; if (t.length > 15 && !out.has(u)) out.set(u, t); }
+    if (!out.size) log.push('sfda/news debug: html ' + html.length + ' chars, news links ' + (html.match(/\/news\/\d+/g) || []).length);
     const rows = [...out].map(([u, t]) => ({ uid: 'sfdanews:' + u, list: 'news', trade: t, details_url: u }));
     if (rows.length) await sb.from('sfda_items').upsert(rows, { onConflict: 'uid', ignoreDuplicates: true });
     log.push(`sfda/news: ${rows.length} items`);
