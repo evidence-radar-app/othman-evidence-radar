@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js';
-import { pick } from './export.js';
+import { CFG } from './config.js?v=20261127222719';
+import { pick } from './export.js?v=20261127222719';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -20,7 +20,7 @@ $('go').onclick = async () => {
 };
 const out = async () => { await sb.auth.signOut(); me = null; show('auth'); };
 $('wo').onclick = out; $('so').onclick = out; $('wr').onclick = () => boot();
-$('brand').onclick = () => { view = 'home'; drug = null; render(); };
+const goHome = () => { view = 'home'; drug = null; window._f = 'all'; render(); }; $('brand').onclick = goHome; $('mbrand').onclick = goHome; $('mhome').onclick = goHome;
 document.querySelectorAll('.nav[data-v]').forEach((n) => (n.onclick = () => { view = n.dataset.v; drug = null; render(); }));
 
 async function boot() {
@@ -211,10 +211,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = all ? list : pick(list, list.filter((r) => sel.has(r.id)));
-  await loadPptx(); const { buildPptx } = await import('./export.js'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127222719'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = pick(list, list.filter((r) => sel.has(r.id))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js');
+  const chosen = pick(list, list.filter((r) => sel.has(r.id))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127222719');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, d, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
