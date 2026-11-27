@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261127231753';
-import { pick } from './export.js?v=20261127231753';
+import { CFG } from './config.js?v=20261127232024';
+import { pick } from './export.js?v=20261127232024';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -147,7 +147,7 @@ async function render() {
     m.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { window._f = b.dataset.f; window._g = 'all'; window._t = 'all'; render(); }));
     if (!fj) startFetch(drug); else pollJob(drug); const sc = $('spcsv'); if (sc) sc.onclick = () => speakersCsv(d); m.querySelectorAll('[data-oc]').forEach((b) => (b.onclick = () => orcidLookup(b.dataset.oc, document.getElementById('oc-' + b.dataset.oc)))); if ($('more')) $('more').onclick = () => { window._lim = (window._lim || 100) + 200; render(); };
     $('qgo').onclick = async () => { const q = $('q').value.trim(); const b = buildTsq(q); window._s = { q, sort: $('sort').value, from: $('yf').value, to: $('yt').value, journal: $('jn').value, country: $('cn').value, minc: $('mc').value, oa: $('oa').checked, used: b.used };
-      const x = window._s; const active = q || x.from || x.to || x.journal || x.country || x.oa; if (!active) { window._sr = null; return render(); }
+      const x = window._s; const active = q || x.from || x.to || x.journal || x.country || x.oa || x.minc || x.sort === 'cited'; if (!active) { window._sr = null; return render(); }
       $('qgo').textContent = 'Searching…'; const { data, error } = await sb.rpc('search_records', { p_drug: drug, p_tsq: b.tsq, p_from: x.from ? +x.from : null, p_to: x.to ? +x.to : null, p_oa: x.oa, p_journal: x.journal, p_country: x.country, p_minc: x.minc ? +x.minc : 0, p_sort: x.sort, p_limit: 3000 });
       if (error) { $('qgo').textContent = 'Error: ' + error.message.slice(0, 60); return; } window._sr = data || []; window._lim = 100; render(); };
     $('qclr').onclick = () => { window._s = null; window._sr = null; render(); };
@@ -228,7 +228,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261127231753');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261127232024');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -282,10 +282,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127231753'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127232024'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127231753');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127232024');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, d, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
