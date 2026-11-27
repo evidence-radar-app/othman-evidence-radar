@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261127230619';
-import { pick } from './export.js?v=20261127230619';
+import { CFG } from './config.js?v=20261127230810';
+import { pick } from './export.js?v=20261127230810';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -85,7 +85,7 @@ function pollJob(key) {
 }
 const isSafety = (r) => r.kind === 'regulatory' && (/^Safety/.test(r.study_type || '') || /referral|safety|pharmacovigilance|withdraw|suspen|PRAC|DHPC|recall|restrict/i.test(r.title || ''));
 
-const SYN = { oa: ['osteoarthritis'], osteoarthritis: ['oa', 'arthrosis'], rct: ['randomized controlled trial', 'randomised controlled trial'], copd: ['chronic obstructive pulmonary disease'], bph: ['benign prostatic hyperplasia'], luts: ['lower urinary tract symptoms'], gi: ['gastrointestinal'], mi: ['myocardial infarction'], ae: ['adverse events'], qol: ['quality of life'], fev1: ['forced expiratory volume'], lama: ['long-acting muscarinic antagonist'], laba: ['long-acting beta agonist'], nsaid: ['nonsteroidal anti-inflammatory'], nsaids: ['nonsteroidal anti-inflammatory'], ics: ['inhaled corticosteroid'], 'meta-analysis': ['meta analysis', 'systematic review'], ed: ['erectile dysfunction'], ckd: ['chronic kidney disease'], t2dm: ['type 2 diabetes'], knee: ['knee'], pk: ['pharmacokinetics'], il1: ['interleukin-1', 'il-1'] };
+const SYN = { oa: ['osteoarthritis'], osteoarthritis: ['oa', 'arthrosis'], rct: ['randomized controlled trial', 'randomised controlled trial'], copd: ['chronic obstructive pulmonary disease'], bph: ['benign prostatic hyperplasia'], luts: ['lower urinary tract symptoms'], gi: ['gastrointestinal'], mi: ['myocardial infarction'], ae: ['adverse events'], qol: ['quality of life'], fev1: ['forced expiratory volume'], lama: ['long-acting muscarinic antagonist'], laba: ['long-acting beta agonist'], nsaid: ['nonsteroidal anti-inflammatory'], nsaids: ['nonsteroidal anti-inflammatory'], ics: ['inhaled corticosteroid'], 'meta-analysis': ['meta analysis', 'systematic review'], ed: ['erectile dysfunction'], ckd: ['chronic kidney disease'], t2dm: ['type 2 diabetes'], pk: ['pharmacokinetics'], il1: ['interleukin-1', 'il-1'] };
 function buildTsq(q) {
   const words = (x) => x.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean); const phrase = (x) => { const w = words(x); return w.length ? '(' + w.join(' <-> ') + ')' : ''; };
   const parts = []; const re = /(-?)"([^"]+)"|(-?)(\S+)/g; let m; const used = [];
@@ -136,7 +136,7 @@ async function render() {
     const GR = [['rct', 'Randomised controlled trials'], ['meta', 'Meta-analyses / systematic reviews'], ['review', 'Reviews'], ['obs', 'Observational'], ['case', 'Case reports / series'], ['preclinical', 'Preclinical (animal / in vitro)'], ['other', 'Other']]; const gn = (g) => list.filter((r) => r.kind === 'study' && (r.grp || 'other') === g).length;
     const TP = [['h2h', 'Head-to-head'], ['eff', 'Efficacy'], ['safe', 'Safety / tolerability'], ['pk', 'Pharmacokinetics'], ['econ', 'Pharmacoeconomics'], ['other', 'Other']]; const inG = (r) => G === 'all' || (r.grp || 'other') === G; const tn = (t) => list.filter((r) => r.kind === 'study' && inG(r) && (r.topics || ['other']).includes(t)).length;
     const TOPS = `<div class="row" id="tchips"><span class="m" style="align-self:center">Topic:</span><button data-t="all" ${T === 'all' ? 'class="p"' : ''}>Any topic</button>${TP.map(([t, l]) => `<button data-t="${t}" ${T === t ? 'class="p"' : ''}>${l} (${tn(t)})</button>`).join('')}</div>`;
-    const S = window._s || {}; const SEARCH = `<div class="card" id="sbox"><div class="row"><input id="q" style="flex:1;min-width:220px" placeholder='Search title, abstract, authors. Use "exact phrase" and -exclude' value="${esc(S.q || '')}"><select id="sort"><option value="rel" ${S.sort !== 'new' ? 'selected' : ''}>Most relevant</option><option value="new" ${S.sort === 'new' ? 'selected' : ''}>Newest</option></select><button class="p" id="qgo">Search</button><button id="qclr">Clear</button></div><div class="row"><input id="yf" type="number" placeholder="Year from" style="width:110px" value="${esc(S.from || '')}"><input id="yt" type="number" placeholder="Year to" style="width:110px" value="${esc(S.to || '')}"><input id="jn" placeholder="Journal contains" style="width:170px" value="${esc(S.journal || '')}"><input id="cn" placeholder="Author country (e.g. Egypt)" style="width:190px" value="${esc(S.country || '')}"><label class="m"><input id="oa" type="checkbox" style="width:auto" ${S.oa ? 'checked' : ''}> Open access only</label></div>${window._sr ? `<p class="m">${list.length} results${S.used && S.used.length ? ' · synonyms used: ' + esc(S.used.join('; ')) : ''}. "Smart" here means a medical synonym and abbreviation list plus stemmed full-text ranking; it is not AI and does not understand meaning.</p>` : ''}</div>`;
+    const S = window._s || {}; const SEARCH = `<div class="card" id="sbox"><div class="row"><input id="q" style="flex:1 1 260px;width:auto;min-width:220px" placeholder='Search title, abstract, authors. Use "exact phrase" and -exclude' value="${esc(S.q || '')}"><select id="sort" style="width:auto;flex:none"><option value="rel" ${S.sort !== 'new' ? 'selected' : ''}>Most relevant</option><option value="new" ${S.sort === 'new' ? 'selected' : ''}>Newest</option></select><button class="p" id="qgo" style="flex:none">Search</button><button id="qclr">Clear</button></div><div class="row"><input id="yf"  type="number" placeholder="Year from" style="width:110px;flex:none" value="${esc(S.from || '')}"><input id="yt"  type="number" placeholder="Year to" style="width:110px;flex:none" value="${esc(S.to || '')}"><input id="jn"  placeholder="Journal contains" style="width:170px;flex:none" value="${esc(S.journal || '')}"><input id="cn"  placeholder="Author country (e.g. Egypt)" style="width:190px;flex:none" value="${esc(S.country || '')}"><label class="m"><input id="oa" type="checkbox" style="width:auto" ${S.oa ? 'checked' : ''}> Open access only</label></div>${window._sr ? `<p class="m">${list.length} results${S.used && S.used.length ? ' · synonyms used: ' + esc(S.used.join('; ')) : ''}. "Smart" here means a medical synonym and abbreviation list plus stemmed full-text ranking; it is not AI and does not understand meaning.</p>` : ''}</div>`;
     const chips = f === 'study' ? `<div class="row" id="gchips"><button data-g="all" ${G === 'all' ? 'class="p"' : ''}>All studies (${list.filter((r) => r.kind === 'study').length})</button>${GR.map(([g, l]) => `<button data-g="${g}" ${G === g ? 'class="p"' : ''}>${l} (${gn(g)})</button>`).join('')}</div>${TOPS}<p class="m">Each study is placed in one study-type group only. Publication-type tags from Europe PMC decide first; title and abstract keywords are used only when the tags do not say. "Other" holds letters, comments, non-randomised trials and articles without a clear design.</p>` : '';
     const n = (k) => list.filter((r) => r.kind === k).length;
     m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="rf">Refresh</button><button id="mp">Meeting pack (PPT)</button><button id="exp">Export Word summary</button><button id="rm">Remove</button></div></div>
@@ -228,7 +228,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261127230619');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261127230810');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -282,10 +282,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127230619'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127230810'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127230619');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127230810');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, d, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
