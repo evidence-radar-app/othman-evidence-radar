@@ -28,12 +28,24 @@ async function pagedEpmc(q, max) {
   return out;
 }
 async function epmc(w) { return pagedEpmc(`${ta(w)}${w.since ? ` AND (FIRST_PDATE:[${w.since} TO 3000-01-01])` : ''}`, MAXN); }
+const termsOf = (w) => w.query.split(/\s+OR\s+/i).map((x) => x.replace(/["()]/g, '').trim()).filter((x) => x.length > 2);
+const GL_TITLE = ['guideline', 'guidelines', 'recommendations', 'recommendation', 'consensus', 'position statement', 'guidance', 'clinical practice', 'standards of care', 'expert opinion', 'algorithm'].map((x) => `TITLE:"${x}"`).join(' OR ');
+const GL_NOT = /statistical|reporting of|methodolog|quality assessment|appraisal|critique|adherence to|uptake|consistent treatments|awareness/i;
 async function guidelinesEpmc(w) {
-  const q = `${ta(w)} AND (PUB_TYPE:"practice guideline" OR PUB_TYPE:"guideline") ${w.since ? ` AND (FIRST_PDATE:[${w.since} TO 3000-01-01])` : ''}`;
-  const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&pageSize=500&resultType=core`;
-  const d = await (await j(u)).json();
-  return (d.resultList?.result || []).map((r) => ({ uid: `epmc:${r.source}:${r.id}`, kind: 'guideline', title: clean(r.title), pub_date: r.firstPublicationDate || null, study_type: 'Guideline', journal: r.journalTitle || null, is_oa: r.isOpenAccess === 'Y', pmid: r.pmid || null, pmcid: r.pmcid || null, doi: r.doi || null,
-    url: r.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/` : `https://europepmc.org/article/${r.source}/${r.id}`, pdf_url: r.isOpenAccess === 'Y' && r.pmcid ? `https://europepmc.org/articles/${r.pmcid}?pdf=render` : null, abstract: clean(r.abstractText) }));
+  const terms = termsOf(w); const tq = '(' + terms.map((t) => `"${t}"`).join(' OR ') + ')';
+  const q = `${tq} AND (${GL_TITLE} OR PUB_TYPE:"practice guideline" OR PUB_TYPE:"guideline" OR PUB_TYPE:"consensus development conference")${w.since ? ` AND (FIRST_PDATE:[${w.since} TO 3000-01-01])` : ''}`;
+  const cand = (await pagedEpmc(q, 300)).filter((r) => !GL_NOT.test(r.title));
+  const out = []; const low = terms.map((t) => t.toLowerCase());
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const check = async (r) => {
+    let txt = `${r.title} ${r.abstract || ''}`; let where = 'title/abstract';
+    if (r.pmcid) { try { const x = await (await fetch(`https://www.ebi.ac.uk/europepmc/webservices/rest/${r.pmcid}/fullTextXML`, { headers: { 'user-agent': 'OthmanEvidenceRadar/1.0' } })).text(); if (x.length > 500) { txt = clean(x.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' '); where = 'full text'; } } catch (e) { /* fall back to abstract */ } }
+    const lt = txt.toLowerCase(); const hit = low.find((t) => lt.includes(t)); if (!hit) return;
+    const n = (lt.match(new RegExp(esc(hit), 'g')) || []).length; const i = lt.indexOf(hit); const sn = txt.slice(Math.max(0, i - 160), i + 240).trim();
+    out.push({ ...r, kind: 'guideline', study_type: 'Guideline / recommendations', abstract: `[Verified: "${hit}" is mentioned ${n} time${n > 1 ? 's' : ''} in the ${where}. Context: …${sn}…]\n` + (r.abstract || '') });
+  };
+  for (let i = 0; i < cand.length; i += 5) await Promise.all(cand.slice(i, i + 5).map(check));
+  return out;
 }
 async function trials(w) {
   let tok = '', out = [];
@@ -83,12 +95,13 @@ for (const d of drugs.values()) {
   await setJob('running', first ? 'Fetching the full backlog: studies, trials, guidelines, EMA, SFDA…' : 'Checking for new items…');
   d.since = first ? null : new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10); d.incremental = !first;
   let recs = [];
-  for (const [name, fn] of [['epmc', epmc], ['guideline', guidelinesEpmc], ['trials', trials], ['ema', ema], ['sfda', sfdaMatch]]) {
+  for (const [name, fn] of [['guideline', guidelinesEpmc], ['epmc', epmc], ['trials', trials], ['ema', ema], ['sfda', sfdaMatch]]) {
     try { const r = await fn(d); recs = recs.concat(r); log.push(`${d.key}/${name}: ${r.length}`); } catch (e) { log.push(`${d.key}/${name}: ERROR ${e.message}`); }
   }
   const seen = new Set(); recs = recs.filter((r) => !seen.has(r.uid) && seen.add(r.uid)).map((r) => ({ ...r, drug_key: d.key }));
   if (!recs.length) { await setJob('done', 'Finished. Nothing found for this term.', 0); continue; }
   const have = new Set(); for (let i = 0; i < recs.length; i += 100) { const { data: ex } = await sb.from('records').select('uid').in('uid', recs.slice(i, i + 100).map((r) => r.uid)); (ex || []).forEach((x) => have.add(x.uid)); }
+  for (const g of recs.filter((r) => r.kind === 'guideline' && have.has(r.uid))) await sb.from('records').update({ kind: 'guideline', study_type: g.study_type, abstract: g.abstract }).eq('uid', g.uid);
   const fresh = recs.filter((r) => !have.has(r.uid));
   if (!fresh.length) { await setJob('done', 'Up to date.', recs.length); continue; }
   let ins = [], e2 = null;
