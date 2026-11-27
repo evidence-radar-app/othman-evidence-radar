@@ -1,0 +1,13 @@
+// Verified 2026-11-27 from the societies' own pages or announcements. Add rows only when dates are published.
+export const CONF_VERIFIED = '2026-11-27';
+export const CONFS = [
+  { name: 'OARSI 2027 World Congress', start: '2027-04-01', end: '2027-04-04', place: 'Barcelona, Spain', areas: ['osteoarthritis'], note: 'Abstract submission closed 21 Oct 2026.', url: 'https://oarsi.org/presidents-letter/presidents-message-may-2026' },
+  { name: 'WCO-IOF-ESCEO 2027 (osteoporosis, osteoarthritis, musculoskeletal)', start: '2027-04-08', end: '2027-04-11', place: 'Vienna, Austria', areas: ['osteoarthritis', 'osteoporosis'], note: 'Abstract submission opened 1 Oct 2026.', url: 'https://www.wco-iof-esceo.org' },
+  { name: 'EULAR 2027', start: '2027-06-09', end: '2027-06-12', place: 'Messe Berlin, Germany', areas: ['osteoarthritis', 'rheumatology'], note: 'Registration open.', url: 'https://congress.eular.org/' },
+  { name: 'EAU27 (42nd Annual EAU Congress)', start: '2027-03-19', end: '2027-03-22', place: 'Amsterdam, Netherlands', areas: ['bph', 'urology'], note: 'Registration open.', url: 'https://eaucongress.uroweb.org/' },
+  { name: 'AUA 2027 Annual Meeting', start: '2027-05-21', end: '2027-05-24', place: 'San Diego, USA', areas: ['bph', 'urology'], note: '', url: 'https://www.auadailynews.org/meeting-coverage/article/22968978/save-the-date-for-aua2027' },
+  { name: 'ATS 2027 International Conference', start: '2027-05-14', end: '2027-05-19', place: 'New Orleans, USA', areas: ['copd', 'respiratory', 'asthma'], note: 'Call for abstracts opened Sep 2026.', url: 'https://www.knowledge-action-portal.com/en/content/call-abstracts-now-open-ats-2027-international-conference' },
+  { name: 'ERS Congress 2027', start: '2027-09-11', end: '2027-09-14', place: 'Milan, Italy', areas: ['copd', 'respiratory', 'asthma'], note: 'Abstract call opens December 2026; registration not before April 2027.', url: 'https://www.ersnet.org/news-and-features/news/changes-to-the-ers-congress-format-for-milan-2027/' },
+  { name: 'ESC Congress 2027', start: '2027-08-27', end: '2027-08-30', place: 'Milan, Italy', areas: ['cardiology'], note: '', url: 'https://www.escardio.org/Congresses-Events/ESC-Congress' },
+];
+export const AREAS = { osteoarthritis: ['osteoarthritis', 'diacerein', 'knee', 'joint'], osteoporosis: ['osteoporosis'], rheumatology: ['rheumat', 'arthritis'], copd: ['copd', 'tiotropium', 'chronic obstructive', 'inhal'], respiratory: ['asthma', 'respir', 'lung', 'tiotropium'], asthma: ['asthma'], bph: ['silodosin', 'bph', 'prostat', 'alpha'], urology: ['urolog', 'silodosin', 'prostat', 'bladder'], cardiology: ['cardio', 'heart', 'hypertens'] };
