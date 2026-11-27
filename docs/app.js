@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128001352';
-import { pick } from './export.js?v=20261128001352';
+import { CFG } from './config.js?v=20261128012825';
+import { pick } from './export.js?v=20261128012825';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -233,7 +233,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128001352');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128012825');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -288,18 +288,24 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128001352'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128012825'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128001352');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128012825');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
-  m.innerHTML = `<div class="top"><h2>Ask AI</h2></div><p class="m">Answers use only the studies, trials and guidelines stored for drugs on your list, and cite them as [1], [2]. If the stored sources do not answer, it says so. Not medical advice.</p><div class="chat" id="ch"></div><div class="row"><input id="q" placeholder="e.g. What do the stored studies say about diacerein and diarrhoea?"><button class="p" id="ask">Ask</button></div>`;
-  const ch = $('ch'); const add = (c, t) => { const d = document.createElement('div'); d.className = 'bub ' + c; d.textContent = t; ch.appendChild(d); ch.scrollTop = 1e9; return d; };
-  const go = async () => { const q = $('q').value.trim(); if (!q) return; $('q').value = ''; add('me', q); const w = add('bot', '…');
-    try { const { data: { session } } = await sb.auth.getSession(); const r = await fetch(CFG.CHAT_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.access_token, apikey: CFG.SUPABASE_ANON }, body: JSON.stringify({ question: q }) }); const j = await r.json();
-      w.textContent = (j.answer || j.error || 'No answer') + (j.sources?.length ? '\n\nSources:\n' + j.sources.map((s, i) => `[${i + 1}] ${s.title} (${s.date || ''}) ${s.url}`).join('\n') : '') + (j.mode ? `\n\n(${j.mode})` : ''); } catch (e) { w.textContent = 'Error: ' + e.message; } };
+  m.innerHTML = `<div class="top"><h2>Ask a question</h2></div><p class="m">Answers use only the studies, trials and guidelines stored in this app for drugs on your list (not the open web). Every sentence links to a stored study; sentences without a valid citation are dropped. Limit: 5 questions per person per day. Not medical advice.</p><div class="chat" id="ch"></div><div class="row"><input id="q" maxlength="500" placeholder="e.g. What do the stored studies say about diacerein and diarrhoea?"><button class="p" id="ask">Ask</button></div><p class="m" id="rem"></p>`;
+  const ch = $('ch'); const add = (c) => { const d = document.createElement('div'); d.className = 'bub ' + c; ch.appendChild(d); ch.scrollTop = 1e9; return d; };
+  const srcList = (w, srcs, cited) => { if (!srcs?.length) return; const o = document.createElement('div'); o.className = 'm'; o.style.marginTop = '8px'; o.innerHTML = '<b>Stored studies' + (cited ? ' cited' : ' closest to your question') + ':</b><br>' + srcs.filter((x) => !cited || cited.has(x.n)).map((x) => `[${x.n}] <a href="${esc(x.url || '#')}" target="_blank" rel="noopener">${esc(x.title || '')}</a> (${esc(x.journal || '')}, ${esc(x.date || '')})`).join('<br>'); w.appendChild(o); };
+  let busy = false;
+  const go = async () => { const q = $('q').value.trim(); if (!q || busy) return; busy = true; $('ask').disabled = true; $('q').value = ''; add('me').textContent = q; const w = add('bot'); w.textContent = 'Searching the stored studies…';
+    try { const { data: { session } } = await sb.auth.getSession(); const r = await fetch(CFG.CHAT_URL.replace('/chat', '/ask'), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.access_token, apikey: CFG.SUPABASE_ANON }, body: JSON.stringify({ question: q }) }); const j = await r.json();
+      w.textContent = '';
+      if (j.sentences?.length) { const cited = new Set(); j.sentences.forEach((s) => { const p = document.createElement('p'); p.appendChild(document.createTextNode(s.text + ' ')); s.cites.forEach((n) => { cited.add(n); const a = document.createElement('a'); const src = j.sources.find((x) => x.n === n); a.href = src?.url || '#'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = `[${n}]`; p.appendChild(a); p.appendChild(document.createTextNode(' ')); }); w.appendChild(p); }); srcList(w, j.sources, cited); }
+      else { const p = document.createElement('p'); p.textContent = j.message || j.error || 'No answer.'; w.appendChild(p); if (!j.limit && !j.error) srcList(w, j.sources, null); }
+      if (j.remaining != null) $('rem').textContent = `Questions left today: ${j.remaining} of 5.`; } catch (e) { w.textContent = 'Could not reach the service: ' + e.message; }
+    busy = false; $('ask').disabled = false; };
   $('ask').onclick = go; $('q').onkeydown = (e) => e.key === 'Enter' && go();
 }
 function b64(s) { const p = '='.repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); }
