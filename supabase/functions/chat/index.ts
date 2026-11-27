@@ -19,9 +19,15 @@ Deno.serve(async (req) => {
     const ctx = rows.map((r, i) => `[${i + 1}] ${r.title} (${r.study_type}, ${r.pub_date}, ${r.journal || ''})\n${(r.abstract || 'No abstract stored.').slice(0, 1500)}`).join('\n\n');
     const key = Deno.env.get('GEMINI_API_KEY');
     const fallback = () => J({ answer: 'AI is unavailable right now. Closest stored passages:\n' + rows.slice(0, 4).map((r, i) => `[${i + 1}] ${r.title}: ${(r.abstract || '').slice(0, 280)}`).join('\n'), sources, mode: 'search only, no AI' });
-    if (!key) return fallback();
     const sys = 'You answer questions for a medical affairs professional using ONLY the numbered sources provided. Cite every claim with [n]. Copy numbers exactly. If the sources do not answer the question, say so plainly and do not use outside knowledge. No dosing or treatment advice for individual patients. State when only an abstract was available. Be concise.';
-    let model = Deno.env.get('GEMINI_MODEL') || '';
+    const gh = Deno.env.get('GH_MODELS_TOKEN');
+    if (gh) {
+      const m = Deno.env.get('GH_MODEL') || 'openai/gpt-4.1-mini';
+      const r = await fetch('https://models.github.ai/inference/chat/completions', { method: 'POST', headers: { authorization: `Bearer ${gh}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: m, temperature: 0.1, max_tokens: 700, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Sources:\n${ctx}\n\nQuestion: ${question}` }] }) });
+      if (r.ok) { const g = await r.json(); const ans = g.choices?.[0]?.message?.content || ''; if (ans) return J({ answer: ans, sources, mode: `AI (${m}) on stored sources only` }); }
+    }
+    if (!key) return fallback();
+        let model = Deno.env.get('GEMINI_MODEL') || '';
     if (!model) { const ml = await (await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${key}&pageSize=100`)).json(); const names = (ml.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes('generateContent') && /flash/.test(m.name) && !/image|tts|live|thinking|preview|exp|lite/.test(m.name)).map((m: any) => m.name.replace('models/', '')); model = names.sort().reverse()[0] || ''; }
     if (!model) return fallback();
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: `Sources:\n${ctx}\n\nQuestion: ${question}` }] }], generationConfig: { temperature: 0.1 } }) });

@@ -65,3 +65,11 @@ create table if not exists public.watched_pages(
 alter table public.watched_pages enable row level security;
 drop policy if exists wp_read on public.watched_pages;
 create policy wp_read on public.watched_pages for select to authenticated using (true);
+create table if not exists public.sfda_items(
+  uid text primary key, list text not null, trade text, scientific text, strength text, form text, company text,
+  item_date date, request_type text, details_url text, first_seen timestamptz default now());
+alter table public.sfda_items enable row level security;
+drop policy if exists sfda_read on public.sfda_items;
+create policy sfda_read on public.sfda_items for select to authenticated using (public.is_approved());
+grant select on public.sfda_items to authenticated;
+grant select on public.watched_pages to authenticated;

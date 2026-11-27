@@ -37,37 +37,49 @@ async function loadWl() {
   wl = data || [];
   const { data: al } = await sb.from('alerts').select('record_id,read,records(drug_key)').eq('read', false);
   const cnt = {}; (al || []).forEach((a) => { const k = a.records?.drug_key; if (k) cnt[k] = (cnt[k] || 0) + 1; });
-  $('wl').innerHTML = wl.map((d) => `<div class="nav ${drug === d.drug_key ? 'on' : ''}" data-d="${esc(d.drug_key)}"><span>${esc(d.label)}</span>${cnt[d.drug_key] ? `<span class="badge">${cnt[d.drug_key]}</span>` : ''}</div>`).join('') + '<div class="nav" id="adddrug" style="border:1px dashed #5b6f9e;justify-content:center;color:#9fb0d8">+ Add drug</div>';
+  $('wl').innerHTML = wl.map((d) => `<div class="nav ${drug === d.drug_key ? 'on' : ''}" data-d="${esc(d.drug_key)}"><span>${d.kind === 'area' ? '◎ ' : ''}${esc(d.label)}</span>${cnt[d.drug_key] ? `<span class="badge">${cnt[d.drug_key]}</span>` : ''}</div>`).join('') + '<div class="nav" id="adddrug" style="border:1px dashed #5b6f9e;justify-content:center;color:#9fb0d8">+ Add drug or therapy area</div>';
   $('wl').querySelectorAll('[data-d]').forEach((n) => (n.onclick = () => { drug = n.dataset.d; view = 'drug'; render(); }));
   $('adddrug').onclick = addDrug;
   const tot = (al || []).length; $('ub').textContent = tot; $('ub').classList.toggle('hide', !tot);
   if (me?.role === 'admin') { const { count } = await sb.from('profiles').select('id', { count: 'exact', head: true }).eq('status', 'pending'); $('pb').textContent = count; $('pb').classList.toggle('hide', !count); }
 }
-async function addDrug() {
-  const name = prompt('Drug name (e.g. Diacerein)'); if (!name) return;
-  const syn = prompt('Other names or spellings, comma separated (optional, e.g. diacerhein, rhein)', '') || '';
-  const terms = [name, ...syn.split(',')].map((s) => s.trim()).filter(Boolean);
-  const key = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const { error } = await sb.from('watchlist').upsert({ drug_key: key, label: name.trim(), query: terms.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ') });
-  if (error) { alert(error.message); return; }
-  await loadWl(); drug = key; view = 'drug'; render();
-  $('main').insertAdjacentHTML('afterbegin', '<div class="card m">Added. Studies for this drug appear after the next daily check (runs once a day). New items after that trigger a notification.</div>');
+function addDrug() {
+  const dlg = document.createElement('dialog'); dlg.innerHTML = `<form method="dialog" class="dlg"><h3>Add to your watchlist</h3><div class="seg"><label><input type="radio" name="k" value="drug" checked> Drug</label><label><input type="radio" name="k" value="area"> Therapy area</label></div>
+<input id="dn" placeholder="Name, e.g. Diacerein or Osteoarthritis" required><input id="ds" placeholder="Other names or spellings, comma separated (optional)"><p class="m">A therapy area follows every drug and topic under it: new studies, trials, guidelines and regulatory news all alert you.</p><div class="row"><button class="p" value="ok">Add</button><button value="cancel" formnovalidate>Cancel</button></div></form>`;
+  document.body.appendChild(dlg); dlg.showModal();
+  dlg.addEventListener('close', async () => {
+    const ok = dlg.returnValue === 'ok'; const kind = dlg.querySelector('input[name=k]:checked').value; const name = dlg.querySelector('#dn').value.trim(); const syn = dlg.querySelector('#ds').value; dlg.remove();
+    if (!ok || !name) return;
+    const terms = [name, ...syn.split(',')].map((x) => x.trim()).filter(Boolean);
+    const key = (kind === 'area' ? 'area-' : '') + name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const { error } = await sb.from('watchlist').upsert({ drug_key: key, label: name, kind, query: terms.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ') });
+    if (error) { alert(error.message); return; }
+    await loadWl(); drug = key; view = 'drug'; render();
+    $('main').insertAdjacentHTML('afterbegin', '<div class="card m">Added. Studies, trials, guidelines and regulatory items appear after the next daily check. New items after that trigger a notification.</div>');
+  });
 }
 const kindTag = (r) => `<span class="tag t-${r.kind}">${{ study: 'STUDY', guideline: 'GUIDELINE', regulatory: 'REGULATORY', trial: 'TRIAL' }[r.kind] || r.kind}</span>`;
 const cardHtml = (r, selectable) => `<div class="card"><div>${selectable ? `<input type="checkbox" data-sel="${r.id}" style="width:auto;margin-right:8px" ${sel.has(r.id) ? 'checked' : ''}>` : ''}${kindTag(r)}${r.is_oa ? '<span class="tag t-oa">Open access</span>' : r.kind === 'study' || r.kind === 'guideline' ? '<span class="tag t-cl">No free PDF</span>' : ''}<span class="m">${esc(r.study_type || '')} · ${esc(r.pub_date || '')} · ${esc(r.journal || '')}</span></div>
 <div class="title">${esc(r.title)}</div><div class="m">${r.pmid ? 'PMID ' + esc(r.pmid) : ''} ${r.pmcid ? '· ' + esc(r.pmcid) : ''} ${r.doi ? '· DOI ' + esc(r.doi) : ''} ${r.status ? '· Status: ' + esc(r.status) : ''}</div>
-<div class="row">${r.pdf_url ? `<a class="btn p" href="${esc(r.pdf_url)}" target="_blank" rel="noopener">Download PDF</a>` : ''}<a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Open source</a><button data-sum="${r.id}">Summary</button><button data-save="${r.id}">Save</button></div><div id="s${r.id}"></div></div>`;
+<div class="row">${r.pdf_url ? `<a class="btn p" href="${esc(r.pdf_url)}" target="_blank" rel="noopener">Download PDF</a>` : ''}<a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Open source</a><button data-sum="${r.id}">Summary</button><button data-share="${r.id}">Share</button><button data-save="${r.id}">Save</button></div><div id="s${r.id}"></div></div>`;
 function summaryText(r) {
   const sents = (r.abstract || '').split(/(?<=[.!?])\s+/).filter(Boolean); const concl = sents.slice(-2).join(' ');
   const ref = `${r.title}. ${r.journal || ''} ${r.pub_date || ''}. ${r.pmid ? 'PMID ' + r.pmid + '. ' : ''}${r.doi ? 'DOI ' + r.doi : r.url}`;
   return `Type: ${r.study_type || 'n/a'}${r.status ? ' | Status: ' + r.status : ''}\n${r.abstract ? `Abstract (first sentences): ${sents.slice(0, 2).join(' ')}\nConclusion as written: ${concl}` : 'No abstract stored. Open the source.'}\nSource basis: ${r.abstract ? 'abstract only' : 'metadata only'} (extract, not an AI interpretation).\nReference: ${ref}`;
 }
+async function shareItem(r) {
+  const url = r.url || location.href; const data = { title: r.title, text: r.title, url };
+  try { if (navigator.share) { await navigator.share(data); return 'Shared'; } } catch (e) { if (e.name === 'AbortError') return 'Share'; }
+  try { await navigator.clipboard.writeText(`${r.title}\n${url}`); return 'Link copied'; } catch { prompt('Copy this link', url); return 'Share'; }
+}
 function wire(root, list) {
+  root.querySelectorAll('[data-share]').forEach((b) => (b.onclick = async () => { const r = list.find((x) => x.id == b.dataset.share); const t = await shareItem(r); b.textContent = t; setTimeout(() => (b.textContent = 'Share'), 2000); }));
   root.querySelectorAll('[data-sum]').forEach((b) => (b.onclick = () => { const r = list.find((x) => x.id == b.dataset.sum); $('s' + r.id).innerHTML = `<div class="sum">${esc(summaryText(r))}</div>`; }));
   root.querySelectorAll('[data-save]').forEach((b) => (b.onclick = async () => { const { error } = await sb.from('saved').upsert({ record_id: +b.dataset.save }); b.textContent = error ? 'Error' : 'Saved'; }));
   root.querySelectorAll('[data-sel]').forEach((c) => (c.onchange = () => (c.checked ? sel.add(+c.dataset.sel) : sel.delete(+c.dataset.sel))));
 }
 async function render() {
+  document.querySelector('.side')?.classList.remove('open');
   document.querySelectorAll('.nav[data-v]').forEach((n) => n.classList.toggle('on', n.dataset.v === view && !drug));
   const m = $('main'); m.innerHTML = '<p class="m">Loading…</p>';
   if (view === 'feed') {
@@ -81,21 +93,45 @@ async function render() {
     const list = data || []; cache = Object.fromEntries(list.map((r) => [r.id, r]));
     const f = window._f || 'all'; const shown = list.filter((r) => f === 'all' || r.kind === f);
     const n = (k) => list.filter((r) => r.kind === k).length;
-    m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="exp">Export summary</button><button id="rm">Remove drug</button></div></div>
+    m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="exp">Export summary</button><button id="rm">Remove</button></div></div>
 <div class="m" style="margin-top:6px">${list.length} items stored · ${n('study')} studies · ${n('guideline')} guidelines · ${n('trial')} trials · ${n('regulatory')} regulatory · query: ${esc(d.query)}</div>
 <div class="row">${['all', 'study', 'guideline', 'trial', 'regulatory'].map((k) => `<button data-f="${k}" ${f === k ? 'class="p"' : ''}>${k}</button>`).join('')}</div>` +
       (shown.length ? shown.map((r) => cardHtml(r, true)).join('') : '<div class="card m">Nothing stored yet. The first daily check fills this page with the last 12 months. Then new items trigger notifications.</div>');
     wire(m, list); m.querySelectorAll('[data-sel]').forEach((c) => c.addEventListener('change', () => ($('sc').textContent = sel.size)));
     m.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { window._f = b.dataset.f; render(); }));
     $('ppt').onclick = () => buildPpt(d, list); $('exp').onclick = () => exportSummary(d, list);
-    $('rm').onclick = async () => { if (confirm('Remove this drug from your list?')) { await sb.from('watchlist').delete().eq('drug_key', drug); drug = null; view = 'feed'; await loadWl(); render(); } };
+    $('rm').onclick = async () => { if (confirm('Remove this from your list?')) { await sb.from('watchlist').delete().eq('drug_key', drug); drug = null; view = 'feed'; await loadWl(); render(); } };
     await sb.from('alerts').update({ read: true }).in('record_id', list.map((r) => r.id)).eq('read', false); loadWl();
   } else if (view === 'saved') {
     const { data } = await sb.from('saved').select('record_id,records(*)').order('created_at', { ascending: false }); const list = (data || []).map((s) => s.records).filter(Boolean);
     m.innerHTML = '<div class="top"><h2>Saved studies</h2></div>' + (list.length ? list.map((r) => cardHtml(r, false)).join('') : '<div class="card m">Nothing saved yet.</div>'); wire(m, list);
-  } else if (view === 'chat') chatView(m);
+  } else if (view === 'sa') await saView(m);
+  else if (view === 'sources') await sourcesView(m);
+  else if (view === 'chat') chatView(m);
   else if (view === 'settings') settingsView(m);
   else if (view === 'admin') adminView(m);
+}
+const ago = (d) => (d ? new Date(d).toISOString().slice(0, 10) : 'never');
+async function saView(m) {
+  const tab = window._sat || 'approved'; const q = (window._saq || '').toLowerCase();
+  const { data } = await sb.from('sfda_items').select('*').order('item_date', { ascending: false, nullsFirst: false }).order('first_seen', { ascending: false }).limit(1500);
+  const all = data || []; const by = (l) => all.filter((x) => x.list === l);
+  const tabs = [['approved', 'Latest registered'], ['under_registration', 'Under registration (applied)'], ['news', 'Saudi news'], ['expected', 'Expected to apply']];
+  const hit = (x) => !q || [x.trade, x.scientific, x.company, x.form].join(' ').toLowerCase().includes(q);
+  let body = '';
+  if (tab === 'expected') body = '<div class="card"><b>Not public.</b><p class="m">SFDA does not publish which companies plan to apply, or when. What is public: drugs already registered, drugs under registration (applied), and SFDA news. This tab follows the first two and tags each new entry the day the radar first sees it. For the pipeline of expected products, the usual route is regulatory intelligence from the originator companies or the SFDA pre-submission meetings.</p></div>';
+  else if (tab === 'news') body = by('news').slice(0, 60).map((x) => `<div class="card"><div class="title">${esc(x.trade)}</div><div class="m">First seen ${ago(x.first_seen)}</div><div class="row"><a class="btn p" href="${esc(x.details_url)}" target="_blank" rel="noopener">Open on SFDA</a><button data-sh="${esc(x.details_url)}|${esc(x.trade)}">Share</button></div></div>`).join('') || '<div class="card m">No news stored yet. The next daily check fills this.</div>';
+  else { const rows = by(tab).filter(hit).slice(0, 200); body = (rows.length ? `<div class="card" style="overflow:auto"><table class="tb"><tr><th>Trade name</th><th>Scientific name</th><th>Strength</th><th>Form</th><th>${tab === 'approved' ? 'Approval date' : 'Company'}</th><th>First seen</th></tr>${rows.map((x) => `<tr><td>${esc(x.trade)}</td><td>${esc(x.scientific)}</td><td>${esc(x.strength)}</td><td>${esc(x.form)}</td><td>${esc(tab === 'approved' ? x.item_date : x.company)}</td><td>${ago(x.first_seen)}</td></tr>`).join('')}</table></div>` : '<div class="card m">Nothing stored yet. The first daily check after setup fills this list from the public SFDA pages.</div>'); }
+  m.innerHTML = `<div class="top"><h2>Saudi Arabia / SFDA</h2><a class="btn" href="https://sfda.gov.sa/en/drugs-list" target="_blank" rel="noopener">Full SFDA drug list (with prices)</a></div><div class="row">${tabs.map(([k, l]) => `<button data-t="${k}" ${tab === k ? 'class="p"' : ''}>${l}</button>`).join('')}</div>${tab === 'approved' || tab === 'under_registration' ? `<input id="saq" placeholder="Filter by drug, company or form" value="${esc(window._saq || '')}">` : ''}${body}<p class="disc">Source: public SFDA pages (Drug Approvals, Under Studying List, News). Drugs on your watchlist that appear here also create alerts.</p>`;
+  m.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { window._sat = b.dataset.t; render(); }));
+  const f = $('saq'); if (f) f.oninput = () => { window._saq = f.value; clearTimeout(window._sat2); window._sat2 = setTimeout(() => { render().then(() => { const g = $('saq'); g.focus(); g.setSelectionRange(g.value.length, g.value.length); }); }, 300); };
+  m.querySelectorAll('[data-sh]').forEach((b) => (b.onclick = async () => { const [u, t] = b.dataset.sh.split('|'); b.textContent = await shareItem({ url: u, title: t }); }));
+}
+async function sourcesView(m) {
+  const { data } = await sb.from('watched_pages').select('*').order('region').order('name'); const rows = data || [];
+  const lab = { sa: 'Saudi Arabia', eu: 'Europe', eg: 'Egypt', guideline: 'Guideline bodies', us: 'United States' };
+  const col = { ok: '#157a3c', blocked: '#b3261e', error: '#9a6200', 'robots-disallowed': '#9a6200' };
+  m.innerHTML = `<div class="top"><h2>Regulator and guideline watch</h2></div><p class="m">The radar checks these pages once a day and alerts you when their content changes. It respects each site's robots.txt. Status shows honestly which sites let the radar read them.</p>` + (rows.length ? rows.map((r) => `<div class="card"><div><span class="tag" style="background:#eef1f8;color:${col[r.status] || '#555'}">${esc(r.status || 'new')}</span><b>${esc(r.name)}</b> <span class="m">${esc(lab[r.region] || r.region)}</span></div><div class="m">Last checked ${ago(r.last_checked)} · last change ${ago(r.last_changed)} ${r.status !== 'ok' && r.note ? '· ' + esc(r.note) : ''}</div><div class="row"><a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Open page</a></div></div>`).join('') : '<div class="card m">The first daily check fills this list.</div>');
 }
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list) {

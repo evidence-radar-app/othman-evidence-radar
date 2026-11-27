@@ -36,6 +36,17 @@ async function trials(w) {
     return { uid: `ctgov:${id}:${upd}`, kind: 'trial', title: `${p.identificationModule?.briefTitle} (${id})`, pub_date: upd || null, study_type: 'Clinical trial', journal: 'ClinicalTrials.gov', is_oa: false, url: `https://clinicaltrials.gov/study/${id}`,
       status: p.statusModule?.overallStatus, abstract: clean(p.descriptionModule?.briefSummary) }; });
 }
+async function sfdaMatch(w) {
+  const terms = w.query.split(/\s+OR\s+/i).map((x) => x.replace(/["()]/g, '').trim()).filter((x) => x.length > 3);
+  if (!terms.length) return [];
+  const out = [];
+  for (const t of terms.slice(0, 6)) {
+    const e = t.replace(/[%,]/g, ' ');
+    const { data } = await sb.from('sfda_items').select('*').or(`scientific.ilike.%${e}%,trade.ilike.%${e}%`).neq('list', 'news').limit(40);
+    for (const r of data || []) out.push({ uid: `sfda:${r.uid}`, kind: 'regulatory', title: `SFDA ${r.list === 'under_registration' ? 'under registration' : 'approval'}: ${r.trade || ''} (${r.scientific || ''}) ${r.strength || ''} ${r.form || ''}`.replace(/\s+/g, ' ').trim(), pub_date: r.item_date || String(r.first_seen).slice(0, 10), study_type: r.list === 'under_registration' ? 'SFDA under registration' : 'SFDA approval', journal: 'SFDA', is_oa: false, url: r.details_url || 'https://sfda.gov.sa/en/new-sfda-drug-approvals', status: r.list, abstract: `${r.request_type || ''} ${r.company ? '| Company: ' + r.company : ''}`.trim() });
+  }
+  return out;
+}
 async function ema(w) {
   const t = await (await j('https://www.ema.europa.eu/en/news.xml')).text();
   const terms = w.query.toLowerCase().split(/\s+or\s+|\s+/).map((x) => x.replace(/["()]/g, '')).filter((x) => x.length > 4 && x !== 'and');
@@ -57,7 +68,7 @@ for (const d of drugs.values()) {
   const first = !count;
   d.since = first ? new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10) : new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10);
   let recs = [];
-  for (const [name, fn] of [['epmc', epmc], ['guideline', guidelinesEpmc], ['trials', trials], ['ema', ema]]) {
+  for (const [name, fn] of [['epmc', epmc], ['guideline', guidelinesEpmc], ['trials', trials], ['ema', ema], ['sfda', sfdaMatch]]) {
     try { const r = await fn(d); recs = recs.concat(r); log.push(`${d.key}/${name}: ${r.length}`); } catch (e) { log.push(`${d.key}/${name}: ERROR ${e.message}`); }
   }
   const seen = new Set(); recs = recs.filter((r) => !seen.has(r.uid) && seen.add(r.uid)).map((r) => ({ ...r, drug_key: d.key }));
