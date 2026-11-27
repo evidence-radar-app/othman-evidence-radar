@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261127230810';
-import { pick } from './export.js?v=20261127230810';
+import { CFG } from './config.js?v=20261127231223';
+import { pick } from './export.js?v=20261127231223';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -142,7 +142,7 @@ async function render() {
     m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="rf">Refresh</button><button id="mp">Meeting pack (PPT)</button><button id="exp">Export Word summary</button><button id="rm">Remove</button></div></div>
 <div class="m" style="margin-top:6px">${list.length} items stored · ${n('study')} published studies (journals, via Europe PMC) · ${n('guideline')} guidelines · ${n('trial')} registered trials (ClinicalTrials.gov) · ${n('regulatory')} regulatory · query: ${esc(d.query)}</div>
 <div id="jobbox"></div>${SEARCH}<div class="row">${['all', 'study', 'guideline', 'trial', 'regulatory', 'safety', 'speakers', 'weak'].map((k) => `<button data-f="${k}" ${f === k ? 'class="p"' : ''}>${({ all: 'All', study: 'Published studies', guideline: 'Guidelines', trial: 'Registered trials', regulatory: 'Regulatory', safety: 'Safety alerts', speakers: 'International speakers', weak: `Weak matches (${weak.length})` })[k]}</button>`).join('')}</div>` +
-      chips + (f === 'speakers' ? speakersHtml(await withAuthors(list)) : !shown.length && f === 'regulatory' && fj?.status === 'done' ? `<div class="card m"><b>No regulatory items found for this term.</b> Sources checked: SFDA registered and under-registration lists, EMA referrals, EMA medicines, EMA news, FDA (Drugs@FDA). Result counts per source: ${esc(window._checked || 'n/a')}. Not covered because there is no public feed: Egyptian Drug Authority (EDA) and the SFDA full drug list.</div>` : shown.length ? shown.slice(0, window._lim || 100).map((r) => cardHtml(r, true)).join('') + (shown.length > (window._lim || 100) ? `<div class="row"><button id="more">Show more (${shown.length - (window._lim || 100)} left)</button></div>` : '') : '<div class="card m">Nothing stored yet. The full backlog is being fetched now, this page fills in by itself.</div>');
+      chips + (f === 'speakers' ? speakersHtml(await withAuthors(list)) : !shown.length && f === 'regulatory' && fj?.status === 'done' ? `<div class="card m"><b>No regulatory items found for this term.</b> Sources checked: SFDA registered and under-registration lists, EMA referrals, EMA medicines, EMA news, FDA (Drugs@FDA). Result counts per source: ${esc(window._checked || 'n/a')}. Not covered because there is no public feed: Egyptian Drug Authority (EDA) and the SFDA full drug list.</div>` : shown.length ? shown.slice(0, window._lim || 100).map((r) => cardHtml(r, true)).join('') + (shown.length > (window._lim || 100) ? `<div class="row"><button id="more">Show more (${shown.length - (window._lim || 100)} left)</button></div>` : '') : (window._sr || f !== 'all' ? '<div class="card m">No results for these filters. Loosen a filter or press Clear.</div>' : '<div class="card m">Nothing stored yet. The full backlog is being fetched now, this page fills in by itself.</div>'));
     wire(m, list.concat(weak)); m.querySelectorAll('[data-sel]').forEach((c) => c.addEventListener('change', () => ($('sc').textContent = sel.size)));
     m.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { window._f = b.dataset.f; window._g = 'all'; window._t = 'all'; render(); }));
     if (!fj) startFetch(drug); else pollJob(drug); const sc = $('spcsv'); if (sc) sc.onclick = () => speakersCsv(d); m.querySelectorAll('[data-oc]').forEach((b) => (b.onclick = () => orcidLookup(b.dataset.oc, document.getElementById('oc-' + b.dataset.oc)))); if ($('more')) $('more').onclick = () => { window._lim = (window._lim || 100) + 200; render(); };
@@ -228,7 +228,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261127230810');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261127231223');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -282,10 +282,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127230810'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127231223'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127230810');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127231223');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, d, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
