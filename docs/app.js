@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261127222916';
-import { pick } from './export.js?v=20261127222916';
+import { CFG } from './config.js?v=20261127223038';
+import { pick } from './export.js?v=20261127223038';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -125,7 +125,7 @@ async function render() {
       (f === 'speakers' ? speakersHtml(await withAuthors(list)) : !shown.length && f === 'regulatory' && fj?.status === 'done' ? `<div class="card m"><b>No regulatory items found for this term.</b> Sources checked: SFDA registered and under-registration lists, EMA referrals, EMA medicines, EMA news, FDA (Drugs@FDA). Result counts per source: ${esc(window._checked || 'n/a')}. Not covered because there is no public feed: Egyptian Drug Authority (EDA) and the SFDA full drug list.</div>` : shown.length ? shown.slice(0, window._lim || 100).map((r) => cardHtml(r, true)).join('') + (shown.length > (window._lim || 100) ? `<div class="row"><button id="more">Show more (${shown.length - (window._lim || 100)} left)</button></div>` : '') : '<div class="card m">Nothing stored yet. The full backlog is being fetched now, this page fills in by itself.</div>');
     wire(m, list); m.querySelectorAll('[data-sel]').forEach((c) => c.addEventListener('change', () => ($('sc').textContent = sel.size)));
     m.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { window._f = b.dataset.f; render(); }));
-    if (!fj) startFetch(drug); else pollJob(drug); if ($('more')) $('more').onclick = () => { window._lim = (window._lim || 100) + 200; render(); };
+    if (!fj) startFetch(drug); else pollJob(drug); m.querySelectorAll('[data-oc]').forEach((b) => (b.onclick = () => orcidLookup(b.dataset.oc, document.getElementById('oc-' + b.dataset.oc)))); if ($('more')) $('more').onclick = () => { window._lim = (window._lim || 100) + 200; render(); };
     m.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => (window._lim = 100)));
     $('ppt').onclick = () => buildPpt(d, list); $('mp').onclick = () => meetingPack(d, list); $('rf').onclick = () => { window._jobdone = {}; startFetch(drug); }; const sq = $('spq'); if (sq) sq.oninput = () => { const v = sq.value.toLowerCase(); m.querySelectorAll('[data-sp]').forEach((c) => c.classList.toggle('hide', !c.dataset.sp.includes(v))); };
      $('exp').onclick = () => exportSummary(d, list);
@@ -159,9 +159,17 @@ function speakersHtml(list) {
   for (const r of list) for (const a of r.authors || []) { if (!a?.n) continue; const k = a.n.toLowerCase().replace(/\./g, '').trim(); const e = map.get(k) || { n: a.n, aff: '', orcid: '', email: '', pubs: [], trials: [] }; if (!e.aff && a.a) e.aff = a.a; if (!e.orcid && a.o) e.orcid = a.o; const em = (a.a || '').match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/); if (em && !e.email) e.email = em[0]; if (r.kind === 'trial') e.trials.push({ r, role: a.role }); else e.pubs.push(r); map.set(k, e); }
   const arr = [...map.values()].sort((x, y) => y.pubs.length + y.trials.length - (x.pubs.length + x.trials.length)).slice(0, 150);
   if (!arr.length) return '<div class="card m">No author data stored yet for this item. It is filled by the next fetch (use Refresh).</div>';
-  return `<p class="m">Authors and investigators taken from public publication and ClinicalTrials.gov records stored for this item. Affiliation, ORCID and an email appear only when the paper or registry itself publishes them. Country is read from the affiliation text. No phone numbers or private contact details are collected.</p><input id="spq" placeholder="Filter by name, institution or country">` + arr.map((e) => {
+  return `<p class="m">Authors and investigators taken from public publication and ClinicalTrials.gov records stored for this item. Affiliation, ORCID and an email appear only when the paper or registry itself publishes them. Country is read from the affiliation text. Names with initials only can belong to different people, so check the affiliation. LinkedIn links are search links, nothing is scraped. No phone numbers or private contact details are collected.</p><input id="spq" placeholder="Filter by name, institution or country">` + arr.map((e) => {
     const c = countryOf(e.aff); const key = (e.n + ' ' + e.aff + ' ' + c).toLowerCase();
-    return `<div class="card" data-sp="${esc(key)}"><div><b>${esc(e.n)}</b> ${c ? `<span class="tag t-oa">${esc(c)}</span>` : ''}${e.orcid ? `<a class="btn" style="margin-left:6px" href="https://orcid.org/${esc(e.orcid)}" target="_blank" rel="noopener">ORCID ${esc(e.orcid)}</a>` : ''}</div><div class="m">${esc(e.aff || 'Affiliation not published in the record')}</div><div class="m">${e.pubs.length} publication${e.pubs.length === 1 ? '' : 's'} on this topic${e.trials.length ? ' · ' + e.trials.length + ' trial role' + (e.trials.length === 1 ? '' : 's') + ': ' + esc([...new Set(e.trials.map((t) => (t.role || '').replace(/_/g, ' ').toLowerCase()))].join(', ')) : ''}${e.email ? ' · Email printed in the paper: ' + esc(e.email) : ''}</div><details><summary class="m">Show publications and trials</summary>${e.pubs.slice(0, 8).map((r) => `<div class="m">· <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 110))}</a> (${esc(String(r.pub_date || '').slice(0, 4))})</div>`).join('')}${e.trials.slice(0, 5).map((t) => `<div class="m">· Trial: <a href="${esc(t.r.url)}" target="_blank" rel="noopener">${esc(t.r.title.slice(0, 110))}</a></div>`).join('')}</details></div>`; }).join('');
+    return `<div class="card" data-sp="${esc(key)}"><div><b>${esc(e.n)}</b> ${c ? `<span class="tag t-oa">${esc(c)}</span>` : ''}${e.orcid ? `<a class="btn" style="margin-left:6px" href="https://orcid.org/${esc(e.orcid)}" target="_blank" rel="noopener">ORCID ${esc(e.orcid)}</a>` : ''}</div><div class="m">${esc(e.aff || 'Affiliation not published in the record')}</div><div class="m">${e.pubs.length} publication${e.pubs.length === 1 ? '' : 's'} on this topic${e.trials.length ? ' · ' + e.trials.length + ' trial role' + (e.trials.length === 1 ? '' : 's') + ': ' + esc([...new Set(e.trials.map((t) => (t.role || '').replace(/_/g, ' ').toLowerCase()))].join(', ')) : ''}${e.email ? ' · Email printed in the paper: ' + esc(e.email) : ''}</div><div class="m">Email: ${e.email ? esc(e.email) + ' (printed in the paper)' : 'not published in the records'} · Phone: not publicly available in the records · LinkedIn: <a href="https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(e.n + ' ' + (e.aff || '').split(',').slice(0, 2).join(' '))}" target="_blank" rel="noopener">people search (name + affiliation)</a></div>${e.orcid ? `<div class="m"><button data-oc="${esc(e.orcid)}">Check public ORCID profile</button> <span id="oc-${esc(e.orcid)}"></span></div>` : ''}<details><summary class="m">Show publications and trials</summary>${e.pubs.slice(0, 8).map((r) => `<div class="m">· <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 110))}</a> (${esc(String(r.pub_date || '').slice(0, 4))})</div>`).join('')}${e.trials.slice(0, 5).map((t) => `<div class="m">· Trial: <a href="${esc(t.r.url)}" target="_blank" rel="noopener">${esc(t.r.title.slice(0, 110))}</a></div>`).join('')}</details></div>`; }).join('');
+}
+async function orcidLookup(id, out) {
+  out.textContent = 'Checking…';
+  try { const r = await fetch(`https://pub.orcid.org/v3.0/${id}/person`, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(r.status); const j = await r.json();
+    const em = (j.emails?.email || []).map((x) => x.email); const urls = (j['researcher-urls']?.['researcher-url'] || []).map((x) => ({ n: x['url-name'], u: x.url?.value })).filter((x) => x.u);
+    const li = urls.find((x) => /linkedin\.com/i.test(x.u));
+    out.innerHTML = `Public ORCID record: email ${em.length ? esc(em.join(', ')) : 'not public'} · LinkedIn ${li ? `<a href="${esc(li.u)}" target="_blank" rel="noopener">listed by the researcher</a>` : 'not listed'}${urls.filter((x) => x !== li).slice(0, 3).map((x) => ` · <a href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.n || 'link')}</a>`).join('')}`;
+  } catch (e) { out.textContent = 'Could not read ORCID (' + e.message + ').'; }
 }
 function meetingPack(d, list) {
   const top = (k, n, f) => list.filter((r) => r.kind === k && (!f || f(r))).slice(0, n);
@@ -214,10 +222,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127222916'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127223038'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127222916');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127223038');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, d, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
