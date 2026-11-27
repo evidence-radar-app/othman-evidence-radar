@@ -1,0 +1,87 @@
+import { createClient } from '@supabase/supabase-js';
+import webpush from 'web-push';
+const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+const hasPush = !!process.env.VAPID_PRIVATE;
+if (hasPush) webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', process.env.VAPID_PUBLIC, process.env.VAPID_PRIVATE);
+const log = [];
+const j = async (u) => { const r = await fetch(u, { headers: { 'user-agent': 'OthmanEvidenceRadar/1.0' } }); if (!r.ok) throw new Error(r.status + ' ' + u); return r; };
+const clean = (s) => (s || '').replace(/<[^>]+>/g, '').replace(/&lt;|&gt;|&amp;/g, (m) => ({ '&lt;': '<', '&gt;': '>', '&amp;': '&' }[m])).trim();
+
+async function epmc(w) {
+  const since = w.since;
+  const q = `(${w.query}) AND (FIRST_PDATE:[${since} TO 3000-01-01])`;
+  const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&pageSize=100&sort=P_PDATE_D%20desc&resultType=core`;
+  const d = await (await j(u)).json();
+  return (d.resultList?.result || []).map((r) => {
+    const types = r.pubTypeList?.pubType || [];
+    const isG = types.some((t) => /guideline/i.test(t));
+    const st = isG ? 'Guideline' : types.find((t) => /randomi|meta-analysis|systematic|review|clinical trial|case report/i.test(t)) || types[0] || 'Article';
+    return { uid: `epmc:${r.source}:${r.id}`, kind: isG ? 'guideline' : 'study', title: clean(r.title), pub_date: r.firstPublicationDate || null, study_type: st, journal: r.journalTitle || r.journalInfo?.journal?.title || null,
+      is_oa: r.isOpenAccess === 'Y', pmid: r.pmid || null, pmcid: r.pmcid || null, doi: r.doi || null,
+      url: r.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/` : r.doi ? `https://doi.org/${r.doi}` : `https://europepmc.org/article/${r.source}/${r.id}`,
+      pdf_url: r.isOpenAccess === 'Y' && r.pmcid ? `https://europepmc.org/articles/${r.pmcid}?pdf=render` : null, abstract: clean(r.abstractText) };
+  });
+}
+async function guidelinesEpmc(w) {
+  const q = `(${w.query}) AND (PUB_TYPE:"practice guideline" OR PUB_TYPE:"guideline") AND (FIRST_PDATE:[${w.since} TO 3000-01-01])`;
+  const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&pageSize=50&resultType=core`;
+  const d = await (await j(u)).json();
+  return (d.resultList?.result || []).map((r) => ({ uid: `epmc:${r.source}:${r.id}`, kind: 'guideline', title: clean(r.title), pub_date: r.firstPublicationDate || null, study_type: 'Guideline', journal: r.journalTitle || null, is_oa: r.isOpenAccess === 'Y', pmid: r.pmid || null, pmcid: r.pmcid || null, doi: r.doi || null,
+    url: r.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/` : `https://europepmc.org/article/${r.source}/${r.id}`, pdf_url: r.isOpenAccess === 'Y' && r.pmcid ? `https://europepmc.org/articles/${r.pmcid}?pdf=render` : null, abstract: clean(r.abstractText) }));
+}
+async function trials(w) {
+  const u = `https://clinicaltrials.gov/api/v2/studies?query.term=${encodeURIComponent(w.query)}&sort=LastUpdatePostDate:desc&pageSize=20`;
+  const d = await (await j(u)).json();
+  return (d.studies || []).map((s) => { const p = s.protocolSection || {}; const id = p.identificationModule?.nctId; const upd = p.statusModule?.lastUpdatePostDateStruct?.date;
+    return { uid: `ctgov:${id}:${upd}`, kind: 'trial', title: `${p.identificationModule?.briefTitle} (${id})`, pub_date: upd || null, study_type: 'Clinical trial', journal: 'ClinicalTrials.gov', is_oa: false, url: `https://clinicaltrials.gov/study/${id}`,
+      status: p.statusModule?.overallStatus, abstract: clean(p.descriptionModule?.briefSummary) }; });
+}
+async function ema(w) {
+  const t = await (await j('https://www.ema.europa.eu/en/news.xml')).text();
+  const terms = w.query.toLowerCase().split(/\s+or\s+|\s+/).map((x) => x.replace(/["()]/g, '')).filter((x) => x.length > 4 && x !== 'and');
+  const out = [];
+  for (const m of t.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const it = m[1]; const title = clean((it.match(/<title>([\s\S]*?)<\/title>/) || [])[1]); const link = clean((it.match(/<link>([\s\S]*?)<\/link>/) || [])[1]); const desc = clean((it.match(/<description>([\s\S]*?)<\/description>/) || [])[1]);
+    const dt = (it.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1];
+    if (terms.some((x) => (title + ' ' + desc).toLowerCase().includes(x))) out.push({ uid: `ema:${link}`, kind: 'regulatory', title, pub_date: dt ? new Date(dt).toISOString().slice(0, 10) : null, study_type: 'EMA news', journal: 'EMA', is_oa: false, url: link, abstract: desc });
+  }
+  return out;
+}
+
+const { data: wl, error } = await sb.from('watchlist').select('user_id,drug_key,label,query');
+if (error) throw error;
+const drugs = new Map(); for (const r of wl) { if (!drugs.has(r.drug_key)) drugs.set(r.drug_key, { key: r.drug_key, label: r.label, query: r.query, users: [] }); drugs.get(r.drug_key).users.push(r.user_id); }
+const perUser = new Map();
+for (const d of drugs.values()) {
+  const { count } = await sb.from('records').select('id', { count: 'exact', head: true }).eq('drug_key', d.key);
+  const first = !count;
+  d.since = first ? new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10) : new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10);
+  let recs = [];
+  for (const [name, fn] of [['epmc', epmc], ['guideline', guidelinesEpmc], ['trials', trials], ['ema', ema]]) {
+    try { const r = await fn(d); recs = recs.concat(r); log.push(`${d.key}/${name}: ${r.length}`); } catch (e) { log.push(`${d.key}/${name}: ERROR ${e.message}`); }
+  }
+  const seen = new Set(); recs = recs.filter((r) => !seen.has(r.uid) && seen.add(r.uid)).map((r) => ({ ...r, drug_key: d.key }));
+  if (!recs.length) continue;
+  const { data: existing } = await sb.from('records').select('uid').in('uid', recs.map((r) => r.uid));
+  const have = new Set((existing || []).map((x) => x.uid));
+  const fresh = recs.filter((r) => !have.has(r.uid));
+  if (!fresh.length) continue;
+  const { data: ins, error: e2 } = await sb.from('records').upsert(fresh, { onConflict: 'uid', ignoreDuplicates: true }).select('id,kind,title,drug_key');
+  if (e2) { log.push('insert error ' + e2.message); continue; }
+  log.push(`${d.key}: ${ins.length} new (first run: ${first})`);
+  if (first) continue; // backfill, no alerts
+  for (const u of d.users) { const rows = ins.map((r) => ({ user_id: u, record_id: r.id })); await sb.from('alerts').upsert(rows, { onConflict: 'user_id,record_id', ignoreDuplicates: true });
+    const p = perUser.get(u) || {}; for (const r of ins) { (p[d.label] ||= []).push(r); } perUser.set(u, p); }
+}
+let sent = 0, failed = 0;
+if (hasPush) for (const [u, p] of perUser) {
+  const { data: subs } = await sb.from('push_subs').select('endpoint,sub').eq('user_id', u);
+  const parts = Object.entries(p).map(([lab, rs]) => { const g = rs.filter((r) => r.kind === 'guideline').length, s = rs.filter((r) => r.kind === 'study').length, t = rs.filter((r) => r.kind === 'trial').length, g2 = rs.filter((r) => r.kind === 'regulatory').length;
+    return `${lab}: ` + [g && `${g} guideline${g > 1 ? 's' : ''}`, s && `${s} new stud${s > 1 ? 'ies' : 'y'}`, t && `${t} trial update${t > 1 ? 's' : ''}`, g2 && `${g2} regulatory`].filter(Boolean).join(', '); });
+  const hasG = Object.values(p).flat().some((r) => r.kind === 'guideline');
+  const payload = JSON.stringify({ title: hasG ? 'Guideline update' : 'New evidence', body: parts.join(' | '), url: './' });
+  for (const s of subs || []) { try { await webpush.sendNotification(s.sub, payload); sent++; } catch (e) { failed++; if ([404, 410].includes(e.statusCode)) await sb.from('push_subs').delete().eq('endpoint', s.endpoint); } }
+}
+log.push(`push sent ${sent}, failed ${failed}`);
+await sb.from('job_log').insert({ summary: log.join('\n').slice(0, 4000) });
+console.log(log.join('\n'));

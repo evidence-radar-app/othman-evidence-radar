@@ -1,0 +1,26 @@
+name: daily-check
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: cd job && npm install --no-audit --no-fund && node check.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+          VAPID_SUBJECT: mailto:admin@example.com
+      - name: keep schedule alive
+        run: |
+          date -u > .heartbeat
+          git config user.name radar-bot; git config user.email bot@users.noreply.github.com
+          git add .heartbeat; git commit -m "heartbeat" || true; git push || true

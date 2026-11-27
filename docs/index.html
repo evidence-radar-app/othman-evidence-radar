@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Othman Evidence Radar</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#10203f">
+<link rel="apple-touch-icon" href="icon.svg"><link rel="icon" href="icon.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,Segoe UI,Arial,sans-serif;background:#f4f6fa;color:#1b2540}
+a{color:#274cb3}.hide{display:none!important}
+#auth{max-width:380px;margin:8vh auto;background:#fff;border-radius:14px;padding:26px;box-shadow:0 2px 12px #0002}
+#auth h1{margin:0 0 4px;font-size:22px;color:#1f3a73}#auth p{color:#667392;margin:0 0 14px}
+input,select,textarea{width:100%;padding:10px 12px;border:1px solid #cdd6ea;border-radius:8px;font:inherit;margin:5px 0}
+button,.btn{border:1px solid #cdd6ea;border-radius:8px;padding:8px 14px;background:#fff;font:inherit;cursor:pointer;color:#1b2540;text-decoration:none;display:inline-block}
+button.p{background:#1f3a73;color:#fff;border-color:#1f3a73}button:disabled{opacity:.5}
+.msg{margin-top:10px;color:#b3261e;font-size:13px}.ok{color:#157a3c}
+#app{display:flex;min-height:100vh}.side{width:240px;background:#10203f;color:#cdd7ee;padding:18px 14px;flex-shrink:0}
+.side h1{color:#fff;font-size:18px;margin:0}.side small{color:#8fa0c8}.side h4{margin:20px 0 8px;font-size:11px;letter-spacing:.08em;color:#8fa0c8}
+.nav{padding:9px 10px;border-radius:8px;margin-bottom:3px;cursor:pointer;display:flex;justify-content:space-between}.nav.on{background:#1f3a73;color:#fff}.nav:hover{background:#18305d}
+.badge{background:#ff6b57;color:#fff;border-radius:10px;padding:0 7px;font-size:12px}
+.main{flex:1;padding:22px 28px;min-width:0}.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}h2{margin:0;font-size:22px}
+.card{background:#fff;border-radius:12px;padding:14px 16px;margin-top:12px;box-shadow:0 1px 3px #0001}
+.tag{display:inline-block;font-size:11px;font-weight:600;border-radius:5px;padding:2px 7px;margin-right:6px}
+.t-study{background:#e5f7ec;color:#157a3c}.t-guideline{background:#fff1d6;color:#9a6200}.t-regulatory{background:#fde5e2;color:#b3261e}.t-trial{background:#e6edff;color:#274cb3}.t-oa{background:#e5f7ec;color:#157a3c}.t-cl{background:#eee;color:#555}
+.title{font-weight:600;margin:6px 0 3px}.m{color:#667392;font-size:12.5px}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.row>input{flex:1;min-width:140px}
+.sum{background:#f3f6ff;border-left:3px solid #1f3a73;padding:10px 12px;border-radius:6px;margin-top:8px;font-size:13px;white-space:pre-wrap}
+.chat{height:46vh;overflow:auto;background:#fff;border-radius:12px;padding:14px;margin-top:12px}.bub{max-width:85%;padding:9px 12px;border-radius:12px;margin:8px 0;white-space:pre-wrap}
+.me{background:#1f3a73;color:#fff;margin-left:auto}.bot{background:#eef1f8}.disc{font-size:11.5px;color:#8a93aa;margin-top:14px}
+@media(max-width:760px){#app{flex-direction:column}.side{width:100%}}
+</style></head><body>
+<div id="auth" class="hide"><h1>Othman Evidence Radar</h1><p>Medical Affairs evidence monitoring</p>
+<input id="em" type="email" placeholder="Email" autocomplete="email"><input id="pw" type="password" placeholder="Password (min 8)" autocomplete="current-password">
+<input id="nm" class="hide" placeholder="Your name"><div class="row"><button class="p" id="go">Sign in</button><button id="sw">Create account</button></div><div id="am" class="msg"></div></div>
+<div id="wait" class="hide" style="max-width:420px;margin:12vh auto;text-align:center"><div class="card"><h2>Waiting for approval</h2><p class="m" id="wt">Your account was created. The admin must approve it before you get access.</p><button id="wo">Sign out</button> <button id="wr">Check again</button></div></div>
+<div id="app" class="hide"><div class="side"><h1>Othman Evidence Radar</h1><small>Medical Affairs radar</small><h4>WATCHLIST</h4><div id="wl"></div>
+<h4>VIEWS</h4><div class="nav" data-v="feed">Alerts feed <span id="ub" class="badge hide">0</span></div><div class="nav" data-v="saved">Saved studies</div><div class="nav" data-v="chat">Ask AI</div><div class="nav" data-v="settings">Notifications</div><div class="nav hide" id="navadmin" data-v="admin">Admin <span id="pb" class="badge hide">0</span></div><div class="nav" id="so">Sign out</div></div>
+<div class="main" id="main"></div></div>
+<script type="module" src="app.js"></script></body></html>

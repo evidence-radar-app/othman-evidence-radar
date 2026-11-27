@@ -1,0 +1,144 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { CFG } from './config.js';
+const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let me = null, view = 'feed', drug = null, wl = [], mode = 'in', sel = new Set(), cache = {};
+const show = (id) => { for (const x of ['auth', 'wait', 'app']) $(x).classList.toggle('hide', x !== id); };
+
+$('sw').onclick = () => { mode = mode === 'in' ? 'up' : 'in'; $('go').textContent = mode === 'in' ? 'Sign in' : 'Create account'; $('sw').textContent = mode === 'in' ? 'Create account' : 'I have an account'; $('nm').classList.toggle('hide', mode === 'in'); $('am').textContent = ''; };
+$('go').onclick = async () => {
+  const email = $('em').value.trim(), password = $('pw').value; $('am').textContent = ''; $('am').className = 'msg';
+  if (!email || password.length < 8) { $('am').textContent = 'Enter an email and a password of at least 8 characters.'; return; }
+  $('go').disabled = true;
+  const r = mode === 'in' ? await sb.auth.signInWithPassword({ email, password }) : await sb.auth.signUp({ email, password, options: { data: { name: $('nm').value.trim() } } });
+  $('go').disabled = false;
+  if (r.error) { $('am').textContent = r.error.message; return; }
+  if (!r.data.session) { $('am').className = 'msg ok'; $('am').textContent = 'Account created. Check your email to confirm, then sign in.'; return; }
+  boot();
+};
+const out = async () => { await sb.auth.signOut(); me = null; show('auth'); };
+$('wo').onclick = out; $('so').onclick = out; $('wr').onclick = () => boot();
+document.querySelectorAll('.nav[data-v]').forEach((n) => (n.onclick = () => { view = n.dataset.v; drug = null; render(); }));
+
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { show('auth'); return; }
+  const { data: p } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+  me = p;
+  if (!p) { show('wait'); $('wt').textContent = 'Setting up your profile. Press Check again in a moment.'; return; }
+  if (p.status !== 'approved') { show('wait'); $('wt').textContent = p.status === 'pending' ? 'Your account was created. The admin must approve it before you get access.' : `Your account status is: ${p.status}. Contact the admin.`; return; }
+  show('app'); $('navadmin').classList.toggle('hide', p.role !== 'admin');
+  await loadWl(); render();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+async function loadWl() {
+  const { data } = await sb.from('watchlist').select('*').order('created_at');
+  wl = data || [];
+  const { data: al } = await sb.from('alerts').select('record_id,read,records(drug_key)').eq('read', false);
+  const cnt = {}; (al || []).forEach((a) => { const k = a.records?.drug_key; if (k) cnt[k] = (cnt[k] || 0) + 1; });
+  $('wl').innerHTML = wl.map((d) => `<div class="nav ${drug === d.drug_key ? 'on' : ''}" data-d="${esc(d.drug_key)}"><span>${esc(d.label)}</span>${cnt[d.drug_key] ? `<span class="badge">${cnt[d.drug_key]}</span>` : ''}</div>`).join('') + '<div class="nav" id="adddrug" style="border:1px dashed #5b6f9e;justify-content:center;color:#9fb0d8">+ Add drug</div>';
+  $('wl').querySelectorAll('[data-d]').forEach((n) => (n.onclick = () => { drug = n.dataset.d; view = 'drug'; render(); }));
+  $('adddrug').onclick = addDrug;
+  const tot = (al || []).length; $('ub').textContent = tot; $('ub').classList.toggle('hide', !tot);
+  if (me?.role === 'admin') { const { count } = await sb.from('profiles').select('id', { count: 'exact', head: true }).eq('status', 'pending'); $('pb').textContent = count; $('pb').classList.toggle('hide', !count); }
+}
+async function addDrug() {
+  const name = prompt('Drug name (e.g. Diacerein)'); if (!name) return;
+  const syn = prompt('Other names or spellings, comma separated (optional, e.g. diacerhein, rhein)', '') || '';
+  const terms = [name, ...syn.split(',')].map((s) => s.trim()).filter(Boolean);
+  const key = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const { error } = await sb.from('watchlist').upsert({ drug_key: key, label: name.trim(), query: terms.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ') });
+  if (error) { alert(error.message); return; }
+  await loadWl(); drug = key; view = 'drug'; render();
+  $('main').insertAdjacentHTML('afterbegin', '<div class="card m">Added. Studies for this drug appear after the next daily check (runs once a day). New items after that trigger a notification.</div>');
+}
+const kindTag = (r) => `<span class="tag t-${r.kind}">${{ study: 'STUDY', guideline: 'GUIDELINE', regulatory: 'REGULATORY', trial: 'TRIAL' }[r.kind] || r.kind}</span>`;
+const cardHtml = (r, selectable) => `<div class="card"><div>${selectable ? `<input type="checkbox" data-sel="${r.id}" style="width:auto;margin-right:8px" ${sel.has(r.id) ? 'checked' : ''}>` : ''}${kindTag(r)}${r.is_oa ? '<span class="tag t-oa">Open access</span>' : r.kind === 'study' || r.kind === 'guideline' ? '<span class="tag t-cl">No free PDF</span>' : ''}<span class="m">${esc(r.study_type || '')} · ${esc(r.pub_date || '')} · ${esc(r.journal || '')}</span></div>
+<div class="title">${esc(r.title)}</div><div class="m">${r.pmid ? 'PMID ' + esc(r.pmid) : ''} ${r.pmcid ? '· ' + esc(r.pmcid) : ''} ${r.doi ? '· DOI ' + esc(r.doi) : ''} ${r.status ? '· Status: ' + esc(r.status) : ''}</div>
+<div class="row">${r.pdf_url ? `<a class="btn p" href="${esc(r.pdf_url)}" target="_blank" rel="noopener">Download PDF</a>` : ''}<a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Open source</a><button data-sum="${r.id}">Summary</button><button data-save="${r.id}">Save</button></div><div id="s${r.id}"></div></div>`;
+function summaryText(r) {
+  const sents = (r.abstract || '').split(/(?<=[.!?])\s+/).filter(Boolean); const concl = sents.slice(-2).join(' ');
+  const ref = `${r.title}. ${r.journal || ''} ${r.pub_date || ''}. ${r.pmid ? 'PMID ' + r.pmid + '. ' : ''}${r.doi ? 'DOI ' + r.doi : r.url}`;
+  return `Type: ${r.study_type || 'n/a'}${r.status ? ' | Status: ' + r.status : ''}\n${r.abstract ? `Abstract (first sentences): ${sents.slice(0, 2).join(' ')}\nConclusion as written: ${concl}` : 'No abstract stored. Open the source.'}\nSource basis: ${r.abstract ? 'abstract only' : 'metadata only'} (extract, not an AI interpretation).\nReference: ${ref}`;
+}
+function wire(root, list) {
+  root.querySelectorAll('[data-sum]').forEach((b) => (b.onclick = () => { const r = list.find((x) => x.id == b.dataset.sum); $('s' + r.id).innerHTML = `<div class="sum">${esc(summaryText(r))}</div>`; }));
+  root.querySelectorAll('[data-save]').forEach((b) => (b.onclick = async () => { const { error } = await sb.from('saved').upsert({ record_id: +b.dataset.save }); b.textContent = error ? 'Error' : 'Saved'; }));
+  root.querySelectorAll('[data-sel]').forEach((c) => (c.onchange = () => (c.checked ? sel.add(+c.dataset.sel) : sel.delete(+c.dataset.sel))));
+}
+async function render() {
+  document.querySelectorAll('.nav[data-v]').forEach((n) => n.classList.toggle('on', n.dataset.v === view && !drug));
+  const m = $('main'); m.innerHTML = '<p class="m">Loading…</p>';
+  if (view === 'feed') {
+    const { data } = await sb.from('alerts').select('id,read,created_at,records(*)').order('created_at', { ascending: false }).limit(60);
+    const list = (data || []).map((a) => ({ ...a.records, _a: a })).filter((r) => r.id);
+    m.innerHTML = `<div class="top"><h2>Alerts feed</h2><button id="mr">Mark all read</button></div>` + (list.length ? list.map((r) => cardHtml(r, false)).join('') : '<div class="card m">No alerts yet. When a new study, trial update, guideline or regulatory item appears for a drug on your list, it shows here and you get a notification. Open a drug on the left to see what is already stored.</div>');
+    wire(m, list); const mr = $('mr'); if (mr) mr.onclick = async () => { await sb.from('alerts').update({ read: true }).eq('read', false); loadWl(); render(); };
+  } else if (view === 'drug') {
+    const d = wl.find((x) => x.drug_key === drug); if (!d) { view = 'feed'; return render(); }
+    const { data } = await sb.from('records').select('*').eq('drug_key', drug).order('pub_date', { ascending: false }).limit(200);
+    const list = data || []; cache = Object.fromEntries(list.map((r) => [r.id, r]));
+    const f = window._f || 'all'; const shown = list.filter((r) => f === 'all' || r.kind === f);
+    const n = (k) => list.filter((r) => r.kind === k).length;
+    m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="exp">Export summary</button><button id="rm">Remove drug</button></div></div>
+<div class="m" style="margin-top:6px">${list.length} items stored · ${n('study')} studies · ${n('guideline')} guidelines · ${n('trial')} trials · ${n('regulatory')} regulatory · query: ${esc(d.query)}</div>
+<div class="row">${['all', 'study', 'guideline', 'trial', 'regulatory'].map((k) => `<button data-f="${k}" ${f === k ? 'class="p"' : ''}>${k}</button>`).join('')}</div>` +
+      (shown.length ? shown.map((r) => cardHtml(r, true)).join('') : '<div class="card m">Nothing stored yet. The first daily check fills this page with the last 12 months. Then new items trigger notifications.</div>');
+    wire(m, list); m.querySelectorAll('[data-sel]').forEach((c) => c.addEventListener('change', () => ($('sc').textContent = sel.size)));
+    m.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { window._f = b.dataset.f; render(); }));
+    $('ppt').onclick = () => buildPpt(d, list); $('exp').onclick = () => exportSummary(d, list);
+    $('rm').onclick = async () => { if (confirm('Remove this drug from your list?')) { await sb.from('watchlist').delete().eq('drug_key', drug); drug = null; view = 'feed'; await loadWl(); render(); } };
+    await sb.from('alerts').update({ read: true }).in('record_id', list.map((r) => r.id)).eq('read', false); loadWl();
+  } else if (view === 'saved') {
+    const { data } = await sb.from('saved').select('record_id,records(*)').order('created_at', { ascending: false }); const list = (data || []).map((s) => s.records).filter(Boolean);
+    m.innerHTML = '<div class="top"><h2>Saved studies</h2></div>' + (list.length ? list.map((r) => cardHtml(r, false)).join('') : '<div class="card m">Nothing saved yet.</div>'); wire(m, list);
+  } else if (view === 'chat') chatView(m);
+  else if (view === 'settings') settingsView(m);
+  else if (view === 'admin') adminView(m);
+}
+async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+async function buildPpt(d, list) {
+  const chosen = list.filter((r) => sel.has(r.id)); if (!chosen.length) { alert('Tick the studies you want in the deck first.'); return; }
+  await loadPptx(); const p = new window.PptxGenJS(); p.layout = 'LAYOUT_WIDE';
+  const s0 = p.addSlide(); s0.background = { color: '10203F' }; s0.addText(`${d.label}: evidence update`, { x: 0.7, y: 2.2, w: 11.5, h: 1.2, fontSize: 38, bold: true, color: 'FFFFFF' }); s0.addText(`${chosen.length} selected items · generated ${new Date().toISOString().slice(0, 10)}`, { x: 0.7, y: 3.5, w: 11, fontSize: 16, color: '8FA0C8' });
+  chosen.forEach((r) => { const s = p.addSlide(); s.addText(r.title, { x: 0.5, y: 0.3, w: 12.3, h: 1.1, fontSize: 22, bold: true, color: '10203F', fit: 'shrink' });
+    s.addText([{ text: `${r.study_type || ''}  |  ${r.pub_date || ''}  |  ${r.journal || ''}`, options: { color: '667392', fontSize: 13, breakLine: true } }], { x: 0.5, y: 1.4, w: 12.3, h: 0.4 });
+    const ab = (r.abstract || 'No abstract stored. See the source.').slice(0, 1100); s.addText(ab, { x: 0.5, y: 1.9, w: 12.3, h: 4.2, fontSize: 14, color: '1B2540', valign: 'top', fit: 'shrink' });
+    s.addText(`Reference: ${r.title}. ${r.journal || ''} ${r.pub_date || ''}. ${r.pmid ? 'PMID ' + r.pmid + '. ' : ''}${r.doi ? 'DOI ' + r.doi : r.url}`, { x: 0.5, y: 6.4, w: 12.3, h: 0.8, fontSize: 10, color: '667392', fit: 'shrink' }); });
+  const sr = p.addSlide(); sr.addText('References', { x: 0.5, y: 0.3, fontSize: 26, bold: true, color: '10203F' }); sr.addText(chosen.map((r, i) => `${i + 1}. ${r.title}. ${r.journal || ''} ${r.pub_date || ''}. ${r.pmid ? 'PMID ' + r.pmid : r.url}`).join('\n'), { x: 0.5, y: 1.1, w: 12.3, h: 5.8, fontSize: 11, valign: 'top', fit: 'shrink' });
+  p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+}
+function exportSummary(d, list) {
+  const chosen = (sel.size ? list.filter((r) => sel.has(r.id)) : list.slice(0, 20)); const txt = `${d.label}: evidence summary (${new Date().toISOString().slice(0, 10)})\nExtracts from stored abstracts. Not an interpretation.\n\n` + chosen.map((r, i) => `[${i + 1}] ${r.title}\n${summaryText(r)}\n`).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' })); a.download = `${d.label}-summary.txt`; a.click();
+}
+function chatView(m) {
+  m.innerHTML = `<div class="top"><h2>Ask AI</h2></div><p class="m">Answers use only the studies, trials and guidelines stored for drugs on your list, and cite them as [1], [2]. If the stored sources do not answer, it says so. Not medical advice.</p><div class="chat" id="ch"></div><div class="row"><input id="q" placeholder="e.g. What do the stored studies say about diacerein and diarrhoea?"><button class="p" id="ask">Ask</button></div>`;
+  const ch = $('ch'); const add = (c, t) => { const d = document.createElement('div'); d.className = 'bub ' + c; d.textContent = t; ch.appendChild(d); ch.scrollTop = 1e9; return d; };
+  const go = async () => { const q = $('q').value.trim(); if (!q) return; $('q').value = ''; add('me', q); const w = add('bot', '…');
+    try { const { data: { session } } = await sb.auth.getSession(); const r = await fetch(CFG.CHAT_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.access_token, apikey: CFG.SUPABASE_ANON }, body: JSON.stringify({ question: q }) }); const j = await r.json();
+      w.textContent = (j.answer || j.error || 'No answer') + (j.sources?.length ? '\n\nSources:\n' + j.sources.map((s, i) => `[${i + 1}] ${s.title} (${s.date || ''}) ${s.url}`).join('\n') : '') + (j.mode ? `\n\n(${j.mode})` : ''); } catch (e) { w.textContent = 'Error: ' + e.message; } };
+  $('ask').onclick = go; $('q').onkeydown = (e) => e.key === 'Enter' && go();
+}
+function b64(s) { const p = '='.repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); }
+async function enablePush() {
+  const st = $('ps'); try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) { st.textContent = 'This browser does not support push. On iPhone, add the app to the Home Screen first (iOS 16.4 or later).'; return; }
+    const perm = await Notification.requestPermission(); if (perm !== 'granted') { st.textContent = 'Notifications were not allowed.'; return; }
+    const reg = await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(CFG.VAPID_PUBLIC) });
+    const { error } = await sb.from('push_subs').upsert({ endpoint: sub.endpoint, sub: sub.toJSON() }); st.textContent = error ? error.message : 'Push enabled on this device.';
+  } catch (e) { st.textContent = 'Error: ' + e.message; } }
+function settingsView(m) {
+  m.innerHTML = `<div class="top"><h2>Notifications</h2></div><div class="card"><b>Mobile push notifications</b><p class="m">You get a notification when a new study, trial update, guideline or regulatory item appears for a drug on your own list. Checks run once a day. On iPhone: open this page in Safari, Share, Add to Home Screen, open the app from the Home Screen, then press the button.</p><button class="p" id="pe">Enable push on this device</button><div class="m" id="ps"></div></div>
+<div class="card"><b>Account</b><p class="m">${esc(me.email)} · ${esc(me.role)} · ${esc(me.status)}</p></div>`; $('pe').onclick = enablePush;
+}
+async function adminView(m) {
+  const { data: us } = await sb.from('profiles').select('*').order('created_at', { ascending: false }); const { data: lg } = await sb.from('job_log').select('*').order('ran_at', { ascending: false }).limit(3);
+  m.innerHTML = `<div class="top"><h2>Admin</h2></div>` + (us || []).map((u) => `<div class="card"><b>${esc(u.name || '')}</b> <span class="m">${esc(u.email)} · ${esc(u.role)} · <b>${esc(u.status)}</b> · ${esc((u.created_at || '').slice(0, 10))}</span><div class="row">${u.status !== 'approved' ? `<button class="p" data-st="approved" data-id="${u.id}">Approve</button>` : ''}${u.status === 'pending' ? `<button data-st="rejected" data-id="${u.id}">Reject</button>` : ''}${u.status === 'approved' && u.role !== 'admin' ? `<button data-st="suspended" data-id="${u.id}">Suspend</button>` : ''}</div></div>`).join('') +
+    `<div class="card"><b>Last daily checks</b><pre class="m" style="white-space:pre-wrap">${esc((lg || []).map((l) => l.ran_at + '\n' + l.summary).join('\n---\n') || 'No run yet.')}</pre></div>`;
+  m.querySelectorAll('[data-st]').forEach((b) => (b.onclick = async () => { const { error } = await sb.from('profiles').update({ status: b.dataset.st }).eq('id', b.dataset.id); if (error) alert(error.message); loadWl(); adminView(m); }));
+}
+sb.auth.onAuthStateChange((e) => { if (e === 'SIGNED_OUT') show('auth'); });
+boot();
