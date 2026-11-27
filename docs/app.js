@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261127223920';
-import { pick } from './export.js?v=20261127223920';
+import { CFG } from './config.js?v=20261127224404';
+import { pick } from './export.js?v=20261127224404';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -137,6 +137,7 @@ async function render() {
     const { data } = await sb.from('saved').select('record_id,records(*)').order('created_at', { ascending: false }); const list = (data || []).map((s) => s.records).filter(Boolean);
     m.innerHTML = '<div class="top"><h2>Saved studies</h2></div>' + (list.length ? list.map((r) => cardHtml(r, false)).join('') : '<div class="card m">Nothing saved yet.</div>'); wire(m, list);
   } else if (view === 'compare') await compareView(m);
+  else if (view === 'digest') await digestView(m);
   else if (view === 'sa') await saView(m);
   else if (view === 'sources') await sourcesView(m);
   else if (view === 'chat') chatView(m);
@@ -186,6 +187,20 @@ function meetingPack(d, list) {
   if (!items.length) { alert('Nothing stored yet for this item.'); return; }
   buildPpt(d, items, true);
 }
+async function digestView(m) {
+  const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  let html = `<div class="top"><h2>Weekly digest</h2></div><p class="m">Everything dated ${since} or later for your watchlist, grouped by item. Guidelines, safety and regulatory items first. The same summary is pushed to your phone once a week (Monday) if notifications are on.</p>`;
+  const lists = [];
+  for (const d of wl) { const { data } = await sb.from('records').select(LIGHTCOLS).eq('drug_key', d.drug_key).gte('pub_date', since).order('pub_date', { ascending: false }).limit(300); lists.push([d, data || []]); }
+  const rank = (r) => (r.kind === 'guideline' ? 0 : isSafety(r) ? 1 : r.kind === 'regulatory' ? 2 : r.kind === 'trial' ? 3 : 4);
+  for (const [d, l] of lists) {
+    const c = (k) => l.filter((r) => r.kind === k).length;
+    html += `<div class="card"><b>${esc(d.label)}</b><p class="m">${l.length} new this week: ${c('study')} published studies · ${c('guideline')} guidelines · ${c('trial')} registered trial updates · ${c('regulatory')} regulatory${l.filter(isSafety).length ? ` (${l.filter(isSafety).length} safety)` : ''}</p></div>`;
+    const top = l.slice().sort((a, b) => rank(a) - rank(b)).slice(0, 12); top._key = d.drug_key; window._list = (window._list || []).concat(top);
+    html += top.map((r) => cardHtml(r, false)).join('') + (l.length > 12 ? `<p class="m">+ ${l.length - 12} more in ${esc(d.label)}.</p>` : '');
+  }
+  m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
+}
 async function compareView(m) {
   const picked = window._cmp || wl.slice(0, 2).map((x) => x.drug_key);
   m.innerHTML = `<div class="top"><h2>Compare</h2></div><p class="m">Pick two to four items. Everything below is counted from the sources stored for each item. Nothing here is an unsourced claim.</p><div class="row">${wl.map((d) => `<label class="tag" style="cursor:pointer"><input type="checkbox" data-c="${esc(d.drug_key)}" style="width:auto" ${picked.includes(d.drug_key) ? 'checked' : ''}> ${esc(d.label)}</label>`).join('')}</div><div id="cmpout"><p class="m">Loading…</p></div>`;
@@ -231,10 +246,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127223920'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127224404'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127223920');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127224404');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, d, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
