@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
+    inputs:
+      drug_key:
+        description: 'Fetch only this watchlist key'
+        required: false
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -12,8 +17,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: cd job && npm install --no-audit --no-fund && (node sfda.mjs || true) && node check.mjs
+      - run: cd job && npm install --no-audit --no-fund && ([ -n "$ONLY_KEY" ] || node sfda.mjs || true) && node check.mjs
         env:
+          ONLY_KEY: ${{ github.event.inputs.drug_key }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}

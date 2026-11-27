@@ -8,12 +8,7 @@ const j = async (u) => { const r = await fetch(u, { headers: { 'user-agent': 'Ot
 const clean = (s) => (s || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/<[^>]+>/g, '').trim();
 
 const ta = (w) => '(' + w.query.split(/\s+OR\s+/i).map((t) => `TITLE_ABS:${t.trim()}`).join(' OR ') + ')';
-async function epmc(w) {
-  const since = w.since;
-  const q = `${ta(w)} AND (FIRST_PDATE:[${since} TO 3000-01-01])`;
-  const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&pageSize=100&sort=P_PDATE_D%20desc&resultType=core`;
-  const d = await (await j(u)).json();
-  return (d.resultList?.result || []).map((r) => {
+const mapEpmc = (r) => {
     const types = r.pubTypeList?.pubType || [];
     const isG = types.some((t) => /guideline/i.test(t));
     const st = isG ? 'Guideline' : types.find((t) => /randomi|meta-analysis|systematic|review|clinical trial|case report/i.test(t)) || types[0] || 'Article';
@@ -21,21 +16,36 @@ async function epmc(w) {
       is_oa: r.isOpenAccess === 'Y', pmid: r.pmid || null, pmcid: r.pmcid || null, doi: r.doi || null,
       url: r.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/` : r.doi ? `https://doi.org/${r.doi}` : `https://europepmc.org/article/${r.source}/${r.id}`,
       pdf_url: r.isOpenAccess === 'Y' && r.pmcid ? `https://europepmc.org/articles/${r.pmcid}?pdf=render` : null, abstract: clean(r.abstractText) };
-  });
+};
+const MAXN = 5000;
+async function pagedEpmc(q, max) {
+  let cursor = '*', out = [];
+  while (out.length < max) {
+    const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&pageSize=1000&resultType=core&cursorMark=${encodeURIComponent(cursor)}&sort=P_PDATE_D%20desc`;
+    const d = await (await j(u)).json(); const rs = d.resultList?.result || []; out = out.concat(rs.map(mapEpmc));
+    if (!rs.length || !d.nextCursorMark || d.nextCursorMark === cursor) break; cursor = d.nextCursorMark;
+  }
+  return out;
 }
+async function epmc(w) { return pagedEpmc(`${ta(w)}${w.since ? ` AND (FIRST_PDATE:[${w.since} TO 3000-01-01])` : ''}`, MAXN); }
 async function guidelinesEpmc(w) {
-  const q = `${ta(w)} AND (PUB_TYPE:"practice guideline" OR PUB_TYPE:"guideline") AND (FIRST_PDATE:[${w.since} TO 3000-01-01])`;
-  const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&pageSize=50&resultType=core`;
+  const q = `${ta(w)} AND (PUB_TYPE:"practice guideline" OR PUB_TYPE:"guideline") ${w.since ? ` AND (FIRST_PDATE:[${w.since} TO 3000-01-01])` : ''}`;
+  const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&pageSize=500&resultType=core`;
   const d = await (await j(u)).json();
   return (d.resultList?.result || []).map((r) => ({ uid: `epmc:${r.source}:${r.id}`, kind: 'guideline', title: clean(r.title), pub_date: r.firstPublicationDate || null, study_type: 'Guideline', journal: r.journalTitle || null, is_oa: r.isOpenAccess === 'Y', pmid: r.pmid || null, pmcid: r.pmcid || null, doi: r.doi || null,
     url: r.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${r.pmid}/` : `https://europepmc.org/article/${r.source}/${r.id}`, pdf_url: r.isOpenAccess === 'Y' && r.pmcid ? `https://europepmc.org/articles/${r.pmcid}?pdf=render` : null, abstract: clean(r.abstractText) }));
 }
 async function trials(w) {
-  const u = `https://clinicaltrials.gov/api/v2/studies?query.term=${encodeURIComponent(w.query)}&sort=LastUpdatePostDate:desc&pageSize=20`;
-  const d = await (await j(u)).json();
-  return (d.studies || []).map((s) => { const p = s.protocolSection || {}; const id = p.identificationModule?.nctId; const upd = p.statusModule?.lastUpdatePostDateStruct?.date;
-    return { uid: `ctgov:${id}:${upd}`, kind: 'trial', title: `${p.identificationModule?.briefTitle} (${id})`, pub_date: upd || null, study_type: 'Clinical trial', journal: 'ClinicalTrials.gov', is_oa: false, url: `https://clinicaltrials.gov/study/${id}`,
-      status: p.statusModule?.overallStatus, abstract: clean(p.descriptionModule?.briefSummary) }; });
+  let tok = '', out = [];
+  do {
+    const u = `https://clinicaltrials.gov/api/v2/studies?query.term=${encodeURIComponent(w.query)}&sort=LastUpdatePostDate:desc&pageSize=${w.since ? 100 : 20}${tok ? '&pageToken=' + tok : ''}`;
+    const d = await (await j(u)).json();
+    out = out.concat((d.studies || []).map((s) => { const p = s.protocolSection || {}; const id = p.identificationModule?.nctId; const upd = p.statusModule?.lastUpdatePostDateStruct?.date;
+      return { uid: `ctgov:${id}:${upd}`, kind: 'trial', title: `${p.identificationModule?.briefTitle} (${id})`, pub_date: upd || null, study_type: 'Clinical trial', journal: 'ClinicalTrials.gov', is_oa: false, url: `https://clinicaltrials.gov/study/${id}`,
+        status: p.statusModule?.overallStatus, abstract: clean(p.descriptionModule?.briefSummary) }; }));
+    tok = d.nextPageToken || '';
+  } while (tok && out.length < 1500 && !w.incremental);
+  return out;
 }
 async function sfdaMatch(w) {
   const terms = w.query.split(/\s+OR\s+/i).map((x) => x.replace(/["()]/g, '').trim()).filter((x) => x.length > 3);
@@ -60,28 +70,33 @@ async function ema(w) {
   return out;
 }
 
-const { data: wl, error } = await sb.from('watchlist').select('user_id,drug_key,label,query');
+let wlq = sb.from('watchlist').select('user_id,drug_key,label,query'); if (process.env.ONLY_KEY) wlq = wlq.eq('drug_key', process.env.ONLY_KEY);
+const { data: wl, error } = await wlq;
 if (error) throw error;
+const ONLY = process.env.ONLY_KEY || '';
 const drugs = new Map(); for (const r of wl) { if (!drugs.has(r.drug_key)) drugs.set(r.drug_key, { key: r.drug_key, label: r.label, query: r.query, users: [] }); drugs.get(r.drug_key).users.push(r.user_id); }
 const perUser = new Map();
 for (const d of drugs.values()) {
-  const { count } = await sb.from('records').select('id', { count: 'exact', head: true }).eq('drug_key', d.key);
-  const first = !count;
-  d.since = first ? new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10) : new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10);
+  const { data: jb } = await sb.from('fetch_jobs').select('status').eq('drug_key', d.key).maybeSingle();
+  const first = jb?.status !== 'done';
+  const setJob = (status, message, count) => sb.from('fetch_jobs').upsert({ drug_key: d.key, status, message, count: count ?? 0, updated_at: new Date().toISOString() });
+  await setJob('running', first ? 'Fetching the full backlog: studies, trials, guidelines, EMA, SFDA…' : 'Checking for new items…');
+  d.since = first ? null : new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10); d.incremental = !first;
   let recs = [];
   for (const [name, fn] of [['epmc', epmc], ['guideline', guidelinesEpmc], ['trials', trials], ['ema', ema], ['sfda', sfdaMatch]]) {
     try { const r = await fn(d); recs = recs.concat(r); log.push(`${d.key}/${name}: ${r.length}`); } catch (e) { log.push(`${d.key}/${name}: ERROR ${e.message}`); }
   }
   const seen = new Set(); recs = recs.filter((r) => !seen.has(r.uid) && seen.add(r.uid)).map((r) => ({ ...r, drug_key: d.key }));
-  if (!recs.length) continue;
-  const { data: existing } = await sb.from('records').select('uid').in('uid', recs.map((r) => r.uid));
-  const have = new Set((existing || []).map((x) => x.uid));
+  if (!recs.length) { await setJob('done', 'Finished. Nothing found for this term.', 0); continue; }
+  const have = new Set(); for (let i = 0; i < recs.length; i += 100) { const { data: ex } = await sb.from('records').select('uid').in('uid', recs.slice(i, i + 100).map((r) => r.uid)); (ex || []).forEach((x) => have.add(x.uid)); }
   const fresh = recs.filter((r) => !have.has(r.uid));
-  if (!fresh.length) continue;
-  const { data: ins, error: e2 } = await sb.from('records').upsert(fresh, { onConflict: 'uid', ignoreDuplicates: true }).select('id,kind,title,drug_key');
-  if (e2) { log.push('insert error ' + e2.message); continue; }
+  if (!fresh.length) { await setJob('done', 'Up to date.', recs.length); continue; }
+  let ins = [], e2 = null;
+  for (let i = 0; i < fresh.length; i += 500) { const r = await sb.from('records').upsert(fresh.slice(i, i + 500), { onConflict: 'uid', ignoreDuplicates: true }).select('id,kind,title,drug_key'); if (r.error) { e2 = r.error; break; } ins = ins.concat(r.data); await setJob('running', `Stored ${ins.length} of ${fresh.length}…`, ins.length); }
+  if (e2) { log.push('insert error ' + e2.message); await setJob('error', 'Storing failed: ' + e2.message, ins.length); continue; }
   log.push(`${d.key}: ${ins.length} new (first run: ${first})`);
-  if (first) continue; // backfill, no alerts
+  if (first) { await setJob('done', `Done. ${ins.length} items stored (full backlog). Alerts start from now.`, ins.length); continue; } // backfill, no alerts
+  await setJob('done', `Done. ${ins.length} new items.`, ins.length);
   for (const u of d.users) { const rows = ins.map((r) => ({ user_id: u, record_id: r.id })); await sb.from('alerts').upsert(rows, { onConflict: 'user_id,record_id', ignoreDuplicates: true });
     const p = perUser.get(u) || {}; for (const r of ins) { (p[d.label] ||= []).push(r); } perUser.set(u, p); }
 }
