@@ -7,9 +7,10 @@ const log = [];
 const j = async (u) => { const r = await fetch(u, { headers: { 'user-agent': 'OthmanEvidenceRadar/1.0' } }); if (!r.ok) throw new Error(r.status + ' ' + u); return r; };
 const clean = (s) => (s || '').replace(/<[^>]+>/g, '').replace(/&lt;|&gt;|&amp;/g, (m) => ({ '&lt;': '<', '&gt;': '>', '&amp;': '&' }[m])).trim();
 
+const ta = (w) => '(' + w.query.split(/\s+OR\s+/i).map((t) => `TITLE_ABS:${t.trim()}`).join(' OR ') + ')';
 async function epmc(w) {
   const since = w.since;
-  const q = `(${w.query}) AND (FIRST_PDATE:[${since} TO 3000-01-01])`;
+  const q = `${ta(w)} AND (FIRST_PDATE:[${since} TO 3000-01-01])`;
   const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&pageSize=100&sort=P_PDATE_D%20desc&resultType=core`;
   const d = await (await j(u)).json();
   return (d.resultList?.result || []).map((r) => {
@@ -23,7 +24,7 @@ async function epmc(w) {
   });
 }
 async function guidelinesEpmc(w) {
-  const q = `(${w.query}) AND (PUB_TYPE:"practice guideline" OR PUB_TYPE:"guideline") AND (FIRST_PDATE:[${w.since} TO 3000-01-01])`;
+  const q = `${ta(w)} AND (PUB_TYPE:"practice guideline" OR PUB_TYPE:"guideline") AND (FIRST_PDATE:[${w.since} TO 3000-01-01])`;
   const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&pageSize=50&resultType=core`;
   const d = await (await j(u)).json();
   return (d.resultList?.result || []).map((r) => ({ uid: `epmc:${r.source}:${r.id}`, kind: 'guideline', title: clean(r.title), pub_date: r.firstPublicationDate || null, study_type: 'Guideline', journal: r.journalTitle || null, is_oa: r.isOpenAccess === 'Y', pmid: r.pmid || null, pmcid: r.pmcid || null, doi: r.doi || null,
