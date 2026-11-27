@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261127225625';
-import { pick } from './export.js?v=20261127225625';
+import { CFG } from './config.js?v=20261127230230';
+import { pick } from './export.js?v=20261127230230';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -40,8 +40,8 @@ async function boot() {
 async function loadWl() {
   const { data } = await sb.from('watchlist').select('*').order('created_at');
   wl = data || [];
-  const { data: al } = await sb.from('alerts').select('record_id,read,records(drug_key)').eq('read', false);
-  const cnt = {}; (al || []).forEach((a) => { const k = a.records?.drug_key; if (k) cnt[k] = (cnt[k] || 0) + 1; });
+  const { data: al } = await sb.from('alerts').select('record_id,read,records(drug_key,rel)').eq('read', false);
+  const cnt = {}; (al || []).forEach((a) => { const k = a.records?.rel === 'weak' ? null : a.records?.drug_key; if (k) cnt[k] = (cnt[k] || 0) + 1; });
   $('wl').innerHTML = wl.map((d) => `<div class="nav ${drug === d.drug_key ? 'on' : ''}" data-d="${esc(d.drug_key)}"><span>${d.kind === 'area' ? '◎ ' : ''}${esc(d.label)}</span>${cnt[d.drug_key] ? `<span class="badge">${cnt[d.drug_key]}</span>` : ''}</div>`).join('') + '<div class="nav" id="adddrug" style="border:1px dashed #5b6f9e;justify-content:center;color:#9fb0d8">+ Add drug or therapy area</div>';
   $('wl').querySelectorAll('[data-d]').forEach((n) => (n.onclick = () => { drug = n.dataset.d; view = 'drug'; render(); }));
   $('adddrug').onclick = addDrug;
@@ -111,15 +111,16 @@ async function render() {
   if (view === 'home') await homeView(m);
   else if (view === 'feed') {
     const { data } = await sb.from('alerts').select('id,read,created_at,records(*)').order('created_at', { ascending: false }).limit(60);
-    const list = (data || []).map((a) => ({ ...a.records, _a: a })).filter((r) => r.id);
+    const list = (data || []).map((a) => ({ ...a.records, _a: a })).filter((r) => r.id && r.rel !== 'weak');
     m.innerHTML = `<div class="top"><h2>Alerts feed</h2><button id="mr">Mark all read</button></div>` + (list.length ? list.map((r) => cardHtml(r, false)).join('') : '<div class="card m">No alerts yet. When a new study, trial update, guideline or regulatory item appears for a drug on your list, it shows here and you get a notification. Open a drug on the left to see what is already stored.</div>');
     wire(m, list); const mr = $('mr'); if (mr) mr.onclick = async () => { await sb.from('alerts').update({ read: true }).eq('read', false); loadWl(); render(); };
   } else if (view === 'drug') {
     const d = wl.find((x) => x.drug_key === drug); if (!d) { view = 'home'; return render(); }
-    let list = []; for (let from = 0; from < 10000; from += 1000) { const { data: pg } = await sb.from('records').select('topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status').eq('drug_key', drug).order('pub_date', { ascending: false }).range(from, from + 999); list = list.concat(pg || []); if ((pg || []).length < 1000) break; }
+    let list = []; for (let from = 0; from < 10000; from += 1000) { const { data: pg } = await sb.from('records').select('rel,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status').eq('drug_key', drug).order('pub_date', { ascending: false }).range(from, from + 999); list = list.concat(pg || []); if ((pg || []).length < 1000) break; }
+    const weak = list.filter((r) => r.rel === 'weak'); list = list.filter((r) => r.rel !== 'weak'); window._weak = weak;
     const { data: fj } = await sb.from('fetch_jobs').select('checked,status').eq('drug_key', drug).maybeSingle(); window._checked = fj?.checked || ''; cache = Object.fromEntries(list.map((r) => [r.id, r]));
     if (!m.isConnected) return;
-    const f = window._f || 'all'; window._list = list; list._key = drug; const G = window._g || 'all'; const T = window._t || 'all'; const shown = list.filter((r) => f === 'all' || (f === 'safety' ? isSafety(r) : r.kind === f && (f !== 'study' || ((G === 'all' || (r.grp || 'other') === G) && (T === 'all' || (r.topics || ['other']).includes(T))))));
+    const f = window._f || 'all'; window._list = list; list._key = drug; const G = window._g || 'all'; const T = window._t || 'all'; const shown = f === 'weak' ? weak : list.filter((r) => f === 'all' || (f === 'safety' ? isSafety(r) : r.kind === f && (f !== 'study' || ((G === 'all' || (r.grp || 'other') === G) && (T === 'all' || (r.topics || ['other']).includes(T))))));
     const GR = [['rct', 'Randomised controlled trials'], ['meta', 'Meta-analyses / systematic reviews'], ['review', 'Reviews'], ['obs', 'Observational'], ['case', 'Case reports / series'], ['preclinical', 'Preclinical (animal / in vitro)'], ['other', 'Other']]; const gn = (g) => list.filter((r) => r.kind === 'study' && (r.grp || 'other') === g).length;
     const TP = [['h2h', 'Head-to-head'], ['eff', 'Efficacy'], ['safe', 'Safety / tolerability'], ['pk', 'Pharmacokinetics'], ['econ', 'Pharmacoeconomics'], ['other', 'Other']]; const inG = (r) => G === 'all' || (r.grp || 'other') === G; const tn = (t) => list.filter((r) => r.kind === 'study' && inG(r) && (r.topics || ['other']).includes(t)).length;
     const TOPS = `<div class="row" id="tchips"><span class="m" style="align-self:center">Topic:</span><button data-t="all" ${T === 'all' ? 'class="p"' : ''}>Any topic</button>${TP.map(([t, l]) => `<button data-t="${t}" ${T === t ? 'class="p"' : ''}>${l} (${tn(t)})</button>`).join('')}</div>`;
@@ -127,9 +128,9 @@ async function render() {
     const n = (k) => list.filter((r) => r.kind === k).length;
     m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="rf">Refresh</button><button id="mp">Meeting pack (PPT)</button><button id="exp">Export Word summary</button><button id="rm">Remove</button></div></div>
 <div class="m" style="margin-top:6px">${list.length} items stored · ${n('study')} published studies (journals, via Europe PMC) · ${n('guideline')} guidelines · ${n('trial')} registered trials (ClinicalTrials.gov) · ${n('regulatory')} regulatory · query: ${esc(d.query)}</div>
-<div id="jobbox"></div><div class="row">${['all', 'study', 'guideline', 'trial', 'regulatory', 'safety', 'speakers'].map((k) => `<button data-f="${k}" ${f === k ? 'class="p"' : ''}>${({ all: 'All', study: 'Published studies', guideline: 'Guidelines', trial: 'Registered trials', regulatory: 'Regulatory', safety: 'Safety alerts', speakers: 'International speakers' })[k]}</button>`).join('')}</div>` +
+<div id="jobbox"></div><div class="row">${['all', 'study', 'guideline', 'trial', 'regulatory', 'safety', 'speakers', 'weak'].map((k) => `<button data-f="${k}" ${f === k ? 'class="p"' : ''}>${({ all: 'All', study: 'Published studies', guideline: 'Guidelines', trial: 'Registered trials', regulatory: 'Regulatory', safety: 'Safety alerts', speakers: 'International speakers', weak: `Weak matches (${weak.length})` })[k]}</button>`).join('')}</div>` +
       chips + (f === 'speakers' ? speakersHtml(await withAuthors(list)) : !shown.length && f === 'regulatory' && fj?.status === 'done' ? `<div class="card m"><b>No regulatory items found for this term.</b> Sources checked: SFDA registered and under-registration lists, EMA referrals, EMA medicines, EMA news, FDA (Drugs@FDA). Result counts per source: ${esc(window._checked || 'n/a')}. Not covered because there is no public feed: Egyptian Drug Authority (EDA) and the SFDA full drug list.</div>` : shown.length ? shown.slice(0, window._lim || 100).map((r) => cardHtml(r, true)).join('') + (shown.length > (window._lim || 100) ? `<div class="row"><button id="more">Show more (${shown.length - (window._lim || 100)} left)</button></div>` : '') : '<div class="card m">Nothing stored yet. The full backlog is being fetched now, this page fills in by itself.</div>');
-    wire(m, list); m.querySelectorAll('[data-sel]').forEach((c) => c.addEventListener('change', () => ($('sc').textContent = sel.size)));
+    wire(m, list.concat(weak)); m.querySelectorAll('[data-sel]').forEach((c) => c.addEventListener('change', () => ($('sc').textContent = sel.size)));
     m.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { window._f = b.dataset.f; window._g = 'all'; window._t = 'all'; render(); }));
     if (!fj) startFetch(drug); else pollJob(drug); const sc = $('spcsv'); if (sc) sc.onclick = () => speakersCsv(d); m.querySelectorAll('[data-oc]').forEach((b) => (b.onclick = () => orcidLookup(b.dataset.oc, document.getElementById('oc-' + b.dataset.oc)))); if ($('more')) $('more').onclick = () => { window._lim = (window._lim || 100) + 200; render(); };
     m.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { window._t = b.dataset.t; window._lim = 100; render(); }));
@@ -152,9 +153,9 @@ async function render() {
   else if (view === 'admin') adminView(m);
 }
 async function homeView(m) {
-  const { data: al } = await sb.from('alerts').select('records(drug_key)').eq('read', false); const unread = {}; (al || []).forEach((a) => { const k = a.records?.drug_key; if (k) unread[k] = (unread[k] || 0) + 1; });
+  const { data: al } = await sb.from('alerts').select('records(drug_key,rel)').eq('read', false); const unread = {}; (al || []).forEach((a) => { const k = a.records?.rel === 'weak' ? null : a.records?.drug_key; if (k) unread[k] = (unread[k] || 0) + 1; });
   const cards = await Promise.all(wl.map(async (d) => {
-    const [{ count }, { data: last }, { data: jb }] = await Promise.all([sb.from('records').select('id', { count: 'exact', head: true }).eq('drug_key', d.drug_key), sb.from('records').select('title,pub_date,kind').eq('drug_key', d.drug_key).order('pub_date', { ascending: false, nullsFirst: false }).limit(1), sb.from('fetch_jobs').select('status,message').eq('drug_key', d.drug_key).maybeSingle()]);
+    const [{ count }, { data: last }, { data: jb }] = await Promise.all([sb.from('records').select('id', { count: 'exact', head: true }).neq('rel', 'weak').eq('drug_key', d.drug_key), sb.from('records').select('title,pub_date,kind').neq('rel', 'weak').eq('drug_key', d.drug_key).order('pub_date', { ascending: false, nullsFirst: false }).limit(1), sb.from('fetch_jobs').select('status,message').eq('drug_key', d.drug_key).maybeSingle()]);
     const busy = jb && (jb.status === 'queued' || jb.status === 'running'); const l = last?.[0];
     return `<div class="hc" data-hd="${esc(d.drug_key)}">${unread[d.drug_key] ? `<span class="new">${unread[d.drug_key]} new</span>` : ''}<h3>${d.kind === 'area' ? '◎ ' : ''}${esc(d.label)}</h3><div class="m">${d.kind === 'area' ? 'Therapy area' : 'Drug'}</div><div class="n"><span><b>${count || 0}</b>items</span><span><b>${unread[d.drug_key] || 0}</b>new alerts</span></div><div class="l">${busy ? 'Fetching the full backlog…' : l ? `<span class="m">Latest · ${esc(l.pub_date || '')} · ${esc(l.kind)}</span><br>${esc(l.title.slice(0, 120))}` : 'Nothing stored yet.'}</div></div>`;
   }));
@@ -198,7 +199,7 @@ async function digestView(m) {
   const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
   let html = `<div class="top"><h2>Weekly digest</h2></div><p class="m">Everything dated ${since} or later for your watchlist, grouped by item. Guidelines, safety and regulatory items first. The same summary is pushed to your phone once a week (Monday) if notifications are on.</p>`;
   const lists = [];
-  for (const d of wl) { const { data } = await sb.from('records').select(LIGHTCOLS).eq('drug_key', d.drug_key).gte('pub_date', since).order('pub_date', { ascending: false }).limit(300); lists.push([d, data || []]); }
+  for (const d of wl) { const { data } = await sb.from('records').select(LIGHTCOLS).eq('drug_key', d.drug_key).gte('pub_date', since).neq('rel', 'weak').order('pub_date', { ascending: false }).limit(300); lists.push([d, data || []]); }
   const rank = (r) => (r.kind === 'guideline' ? 0 : isSafety(r) ? 1 : r.kind === 'regulatory' ? 2 : r.kind === 'trial' ? 3 : 4);
   for (const [d, l] of lists) {
     const c = (k) => l.filter((r) => r.kind === k).length;
@@ -209,7 +210,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261127225625');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261127230230');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -222,7 +223,7 @@ async function compareView(m) {
   const picked = window._cmp || wl.slice(0, 2).map((x) => x.drug_key);
   m.innerHTML = `<div class="top"><h2>Compare</h2></div><p class="m">Pick two to four items. Everything below is counted from the sources stored for each item. Nothing here is an unsourced claim.</p><div class="row">${wl.map((d) => `<label class="tag" style="cursor:pointer"><input type="checkbox" data-c="${esc(d.drug_key)}" style="width:auto" ${picked.includes(d.drug_key) ? 'checked' : ''}> ${esc(d.label)}</label>`).join('')}</div><div id="cmpout"><p class="m">Loading…</p></div>`;
   m.querySelectorAll('[data-c]').forEach((c) => (c.onchange = () => { window._cmp = [...m.querySelectorAll('[data-c]')].filter((x) => x.checked).map((x) => x.dataset.c).slice(0, 4); compareView(m); }));
-  const sets = []; for (const k of picked.slice(0, 4)) { let l = []; for (let f = 0; f < 10000; f += 1000) { const { data } = await sb.from('records').select('kind,title,pub_date,study_type,status,url,is_oa,journal').eq('drug_key', k).order('pub_date', { ascending: false }).range(f, f + 999); l = l.concat(data || []); if ((data || []).length < 1000) break; } sets.push({ d: wl.find((x) => x.drug_key === k), l }); }
+  const sets = []; for (const k of picked.slice(0, 4)) { let l = []; for (let f = 0; f < 10000; f += 1000) { const { data } = await sb.from('records').select('kind,title,pub_date,study_type,status,url,is_oa,journal').neq('rel', 'weak').eq('drug_key', k).order('pub_date', { ascending: false }).range(f, f + 999); l = l.concat(data || []); if ((data || []).length < 1000) break; } sets.push({ d: wl.find((x) => x.drug_key === k), l }); }
   if (sets.length < 2) { $('cmpout').innerHTML = '<div class="card m">Select at least two items.</div>'; return; }
   const cnt = (l, f) => l.filter(f).length; const rows = [
     ['Total items stored', (l) => l.length], ['Studies and publications', (l) => cnt(l, (r) => r.kind === 'study')],
@@ -263,10 +264,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127225625'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261127230230'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127225625');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261127230230');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, d, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {

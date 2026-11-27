@@ -9,7 +9,7 @@ const by = new Map(); for (const w of wl || []) (by.get(w.user_id) || by.set(w.u
 let sent = 0;
 for (const [u, ws] of by) {
   const parts = [];
-  for (const w of ws) { const { data } = await sb.from('records').select('kind').eq('drug_key', w.drug_key).gte('pub_date', since).limit(1000); const l = data || []; const c = (k) => l.filter((r) => r.kind === k).length; parts.push(`${w.label}: ${l.length} new (${c('study')} studies, ${c('guideline')} guidelines, ${c('trial')} trials, ${c('regulatory')} regulatory)`); }
+  for (const w of ws) { const { data } = await sb.from('records').select('kind').eq('drug_key', w.drug_key).neq('rel', 'weak').gte('pub_date', since).limit(1000); const l = data || []; const c = (k) => l.filter((r) => r.kind === k).length; parts.push(`${w.label}: ${l.length} new (${c('study')} studies, ${c('guideline')} guidelines, ${c('trial')} trials, ${c('regulatory')} regulatory)`); }
   const { data: subs } = await sb.from('push_subs').select('endpoint,sub').eq('user_id', u);
   for (const s of subs || []) { try { await webpush.sendNotification(s.sub, JSON.stringify({ title: 'Weekly digest', body: parts.join(' | ').slice(0, 300), url: './' })); sent++; } catch (e) { if ([404, 410].includes(e.statusCode)) await sb.from('push_subs').delete().eq('endpoint', s.endpoint); } }
 }
