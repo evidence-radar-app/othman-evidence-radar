@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128021221';
-import { pick } from './export.js?v=20261128021221';
+import { CFG } from './config.js?v=20261128021429';
+import { pick } from './export.js?v=20261128021429';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -234,7 +234,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128021221');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128021429');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -268,10 +268,11 @@ function glanceData(d, list) {
   const dt = (r) => String(r.pub_date || '').slice(0, 10); const byDate = (x, y) => dt(y).localeCompare(dt(x));
   const own = list.filter((r) => r.kind !== 'news'); const drugOnly = (r) => r.rel !== 'area';
   const st = own.filter((r) => r.kind === 'study'); const rct = st.filter((r) => r.grp === 'rct'); const meta = st.filter((r) => r.grp === 'meta');
-  const gl = own.filter((r) => r.kind === 'guideline'); const glD = gl.filter(drugOnly), glA = gl.filter((r) => !drugOnly(r));
+  const nm = String(d.query || '').split(/\s+OR\s+/i).map((z) => z.replace(/["()]/g, '').trim().toLowerCase()).filter((z) => z.length > 2); const ar = AREA[d.drug_key] || []; const glOk = (r) => { const t = (r.title || '').toLowerCase(); return /guideline|recommendation|consensus|position statement|guidance|standards? of care/.test(t) && !/language model|chatgpt|accuracy of|adherence|awareness/.test(t) && (nm.some((z) => t.includes(z)) || ar.some((z) => t.includes(z))); };
+  const gl = own.filter((r) => r.kind === 'guideline' && glOk(r)); const glD = gl.filter(drugOnly), glA = gl.filter((r) => !drugOnly(r));
   const tr = own.filter((r) => r.kind === 'trial'); const rec = tr.filter((r) => /^recruiting|not_yet/i.test(r.status || ''));
   const reg = own.filter((r) => r.kind === 'regulatory');
-  return { counts: [`${st.length} published studies (${rct.length} randomised trials, ${meta.length} meta-analyses or systematic reviews)`, `${glD.length} guidelines that mention ${d.label}${glA.length ? ' and ' + glA.length + ' therapy-area guidelines' : ''}`, `${tr.length} registered trials (${rec.length} recruiting or not yet recruiting)`, `${reg.length} regulatory items`],
+  return { counts: [`${st.length} published studies (${rct.length} randomised trials, ${meta.length} meta-analyses or systematic reviews)`, `${glD.length} guidelines naming ${d.label} in the title${glA.length ? ' and ' + glA.length + ' therapy-area guidelines (guideline words in the title)' : ''}`, `${tr.length} registered trials (${rec.length} recruiting or not yet recruiting)`, `${reg.length} regulatory items`],
     sections: [['Newest guidelines', glD.slice().sort(byDate).slice(0, 3).concat(glD.length < 3 ? glA.slice().sort(byDate).slice(0, 3 - glD.length) : [])], ['Regulatory and safety (newest)', reg.slice().sort(byDate).slice(0, 4)], ['Most cited randomised trials and meta-analyses (citations: OpenAlex)', rct.concat(meta).filter((r) => r.cited_by != null).sort((x, y) => y.cited_by - x.cited_by).slice(0, 3)], ['Newest published studies', st.slice().sort(byDate).slice(0, 3)], ['Recruiting trials (most recently updated)', rec.slice().sort(byDate).slice(0, 3)]] };
 }
 function glance(d, list) {
@@ -324,10 +325,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128021221'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128021429'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128021221');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128021429');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
