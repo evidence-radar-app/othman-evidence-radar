@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128111536';
-import { pick } from './export.js?v=20261128111536';
+import { CFG } from './config.js?v=20261128113343';
+import { pick } from './export.js?v=20261128113343';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -251,7 +251,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128111536');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128113343');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -261,22 +261,72 @@ async function confView(m) {
   m.querySelectorAll('[data-cf]').forEach((b) => (b.onclick = () => { window._cf = b.dataset.cf; render(); }));
 }
 async function compareView(m) {
-  const picked = window._cmp || wl.slice(0, 2).map((x) => x.drug_key);
-  m.innerHTML = `<div class="top"><h2>Compare</h2></div><p class="m">Pick two to four items. Everything below is counted from the sources stored for each item. Nothing here is an unsourced claim.</p><div class="row">${wl.map((d) => `<label class="tag" style="cursor:pointer"><input type="checkbox" data-c="${esc(d.drug_key)}" style="width:auto" ${picked.includes(d.drug_key) ? 'checked' : ''}> ${esc(d.label)}</label>`).join('')}</div><div id="cmpout"><p class="m">Loading…</p></div>`;
-  m.querySelectorAll('[data-c]').forEach((c) => (c.onchange = () => { window._cmp = [...m.querySelectorAll('[data-c]')].filter((x) => x.checked).map((x) => x.dataset.c).slice(0, 4); compareView(m); }));
-  const sets = []; for (const k of picked.slice(0, 4)) { let l = []; for (let f = 0; f < 10000; f += 1000) { const { data } = await sb.from('records').select('kind,title,pub_date,study_type,status,url,is_oa,journal').neq('rel', 'weak').neq('kind', 'news').eq('drug_key', k).order('pub_date', { ascending: false }).range(f, f + 999); l = l.concat(data || []); if ((data || []).length < 1000) break; } sets.push({ d: wl.find((x) => x.drug_key === k), l }); }
-  if (sets.length < 2) { $('cmpout').innerHTML = '<div class="card m">Select at least two items.</div>'; return; }
-  const cnt = (l, f) => l.filter(f).length; const rows = [
-    ['Total items stored', (l) => l.length], ['Studies and publications', (l) => cnt(l, (r) => r.kind === 'study')],
-    ['Randomised trials (publications)', (l) => cnt(l, (r) => /randomi/i.test(r.study_type || ''))], ['Meta-analyses / systematic reviews', (l) => cnt(l, (r) => /meta-analysis|systematic/i.test(r.study_type || ''))],
-    ['Open-access with PDF', (l) => cnt(l, (r) => r.is_oa)], ['Newest publication', (l) => l.filter((r) => r.kind === 'study')[0]?.pub_date || 'n/a'],
-    ['Registered trials', (l) => cnt(l, (r) => r.kind === 'trial')], ['Trials recruiting', (l) => cnt(l, (r) => r.kind === 'trial' && /^recruiting|not_yet/i.test(r.status || ''))], ['Trials completed', (l) => cnt(l, (r) => r.kind === 'trial' && /completed/i.test(r.status || ''))],
-    ['Guidelines that mention it', (l) => cnt(l, (r) => r.kind === 'guideline')],
-    ['Regulatory: EMA', (l) => l.filter((r) => r.kind === 'regulatory' && r.journal === 'EMA').map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 70))}</a>`).join('<br>') || 'none found'],
-    ['Regulatory: FDA', (l) => l.filter((r) => r.kind === 'regulatory' && /FDA/.test(r.journal || '')).map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 70))}</a>`).join('<br>') || 'none found'],
-    ['Regulatory: Saudi (SFDA)', (l) => l.filter((r) => r.kind === 'regulatory' && r.journal === 'SFDA').map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 70))}</a>`).join('<br>') || 'none found'],
-    ['Latest open-access papers', (l) => l.filter((r) => r.kind === 'study' && r.is_oa).slice(0, 3).map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 70))}</a> (${esc(String(r.pub_date || '').slice(0, 4))})`).join('<br>') || 'none']];
-  $('cmpout').innerHTML = `<div class="card" style="overflow:auto"><table class="tb"><tr><th></th>${sets.map((x) => `<th>${esc(x.d?.label || '')}</th>`).join('')}</tr>${rows.map(([lab, fn]) => `<tr><td><b>${lab}</b></td>${sets.map((x) => `<td>${fn(x.l)}</td>`).join('')}</tr>`).join('')}</table></div><p class="disc">Counts come from stored Europe PMC, ClinicalTrials.gov, EMA, openFDA and SFDA records. Regulatory status shows only what those public sources list. No efficacy or safety conclusions are drawn.</p>`;
+  const vals = window._cmpq || ['', '', '', ''];
+  m.innerHTML = `<div class="top"><h2>Compare drugs</h2></div><p class="m">Type 2 to 4 drugs of your choice (any drug, not only your watchlist). Use generic names, for example silodosin or tamsulosin. Numbers come live from public sources: Europe PMC, ClinicalTrials.gov, openFDA drug labels and the SFDA lists stored in this app. <b>Counts show how much research exists, not which drug is better.</b> Only the head-to-head section lists studies that mention both drugs.</p><div class="card"><div id="cmpin" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">${vals.map((v, i) => `<input data-q="${i}" value="${esc(v)}" placeholder="Drug ${i + 1}${i < 2 ? '' : ' (optional)'}" autocomplete="off">`).join('')}</div><div class="row" style="margin-top:10px"><button class="p" id="cmpgo">Compare</button><button id="cmpclr">Clear</button></div></div><div id="cmpout"></div>`;
+  const read = () => [...m.querySelectorAll('[data-q]')].map((x) => x.value.trim().replace(/["\\]/g, ''));
+  const go = () => { window._cmpq = read(); runCompare(m, window._cmpq.filter((x) => x).filter((x, i, a) => a.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).slice(0, 4)); };
+  $('cmpgo').onclick = go; $('cmpclr').onclick = () => { window._cmpq = ['', '', '', '']; compareView(m); };
+  m.querySelectorAll('[data-q]').forEach((x) => (x.onkeydown = (e) => { if (e.key === 'Enter') go(); }));
+  if (vals.filter((x) => x).length >= 2) go();
+}
+const _j = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(r.status); return r.json(); };
+const _ta = (d) => `(TITLE:"${d}" OR ABSTRACT:"${d}")`;
+const _epmc = (q, n = 1) => _j(`https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q)}&format=json&resultType=lite&pageSize=${n}`).catch(() => null);
+const _epmcUrl = (q) => `https://europepmc.org/search?query=${encodeURIComponent(q)}`;
+const _ct = (qs) => _j(`https://clinicaltrials.gov/api/v2/studies?${qs}&countTotal=true&fields=NCTId,BriefTitle,OverallStatus,Phase`).catch(() => null);
+const _PT = { rct: 'PUB_TYPE:"Randomized Controlled Trial"', meta: 'PUB_TYPE:"Meta-Analysis"', sr: 'PUB_TYPE:"Systematic Review"', gl: 'PUB_TYPE:"Practice Guideline"' };
+async function drugFacts(d) {
+  const base = _ta(d);
+  const [tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf] = await Promise.all([
+    _epmc(base), _epmc(`${base} AND ${_PT.rct}`), _epmc(`${base} AND ${_PT.meta}`), _epmc(`${base} AND ${_PT.sr}`), _epmc(`${base} AND ${_PT.gl}`),
+    _ct(`query.intr=${encodeURIComponent(d)}&pageSize=1`), _ct(`query.intr=${encodeURIComponent(d)}&filter.overallStatus=RECRUITING&pageSize=1`), _ct(`query.intr=${encodeURIComponent(d)}&filter.advanced=${encodeURIComponent('AREA[Phase]PHASE3')}&pageSize=1`),
+    (async () => { for (const f of ['openfda.generic_name', 'openfda.brand_name']) { try { const j = await _j(`https://api.fda.gov/drug/label.json?search=${f}:%22${encodeURIComponent(d)}%22&limit=1`); if (j.results && j.results[0]) return j.results[0]; } catch (e) { /* try next */ } } return null; })(),
+    sb.from('sfda_items').select('list,trade,scientific,company,strength,form').or(`scientific.ilike.%${d}%,trade.ilike.%${d}%`).limit(50).then((r) => r.data || []).catch(() => null),
+  ]);
+  return { d, tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf };
+}
+async function pairFacts(a, b) {
+  const both = `${_ta(a)} AND ${_ta(b)}`; const typed = `${both} AND (${_PT.rct} OR ${_PT.meta} OR ${_PT.sr})`;
+  const [e, c] = await Promise.all([_epmc(typed, 8), _ct(`query.intr=${encodeURIComponent('"' + a + '" AND "' + b + '"')}&pageSize=8`)]);
+  return { a, b, typed, e, c };
+}
+async function runCompare(m, drugs) {
+  const o = $('cmpout');
+  if (drugs.length < 2) { o.innerHTML = '<div class="card m">Type at least two different drugs.</div>'; return; }
+  o.innerHTML = '<div class="card m">Looking up public sources for ' + drugs.map(esc).join(', ') + '... this takes a few seconds.</div>';
+  const pairs = []; for (let i = 0; i < drugs.length; i++) for (let j = i + 1; j < drugs.length; j++) pairs.push([drugs[i], drugs[j]]);
+  const [facts, pf] = await Promise.all([Promise.all(drugs.map(drugFacts)), Promise.all(pairs.map((p) => pairFacts(p[0], p[1])))]);
+  const n = (j, k) => (j ? (j[k] ?? 0) : null); const fmt = (v) => (v === null ? 'unavailable' : Number(v).toLocaleString('en'));
+  const li = (a, t) => `<a href="${esc(a)}" target="_blank" rel="noopener">${t}</a>`;
+  const card = (f) => {
+    const d = f.d, base = _ta(d); const lab = f.fda;
+    const row = (k, v) => `<div style="display:flex;justify-content:space-between;gap:10px;border-top:1px solid #eef0f5;padding:5px 0"><span class="m">${k}</span><b style="text-align:right">${v}</b></div>`;
+    const ind = lab && lab.indications_and_usage ? String(lab.indications_and_usage[0]).replace(/^\s*(1\s*)?INDICATIONS?\s*(AND|&)\s*USAGE\s*/i, '').slice(0, 320) : '';
+    const brands = lab && lab.openfda && lab.openfda.brand_name ? [...new Set(lab.openfda.brand_name)].slice(0, 4).join(', ') : '';
+    const mfr = lab && lab.openfda && lab.openfda.manufacturer_name ? lab.openfda.manufacturer_name[0] : '';
+    const sf = f.sf; const sfLine = sf === null ? 'unavailable' : sf.length ? `${sf.length} item${sf.length > 1 ? 's' : ''}: ` + [...new Set(sf.map((x) => `${x.trade || x.scientific}${x.company ? ' (' + x.company + ')' : ''}`))].slice(0, 3).map(esc).join('; ') : 'none stored';
+    return `<div class="card"><h3 style="margin:0 0 6px">${esc(d)}</h3>
+      <div class="m"><b>Research activity</b> (Europe PMC, title or abstract mentions) ${li(_epmcUrl(base), 'open')}</div>
+      ${row('Publications', fmt(n(f.tot, 'hitCount')))}${row('Randomised controlled trials', fmt(n(f.rct, 'hitCount')))}${row('Meta-analyses', fmt(n(f.meta, 'hitCount')))}${row('Systematic reviews', fmt(n(f.sr, 'hitCount')))}${row('Practice guidelines (publication type)', fmt(n(f.gl, 'hitCount')))}
+      <div class="m" style="margin-top:8px"><b>Registered trials</b> (ClinicalTrials.gov, drug as intervention) ${li('https://clinicaltrials.gov/search?intr=' + encodeURIComponent(d), 'open')}</div>
+      ${row('Trials', fmt(n(f.ctAll, 'totalCount')))}${row('Recruiting now', fmt(n(f.ctRec, 'totalCount')))}${row('Phase 3', fmt(n(f.ctP3, 'totalCount')))}
+      <div class="m" style="margin-top:8px"><b>US FDA label</b> (openFDA)</div>
+      ${lab ? `${row('Brand names', esc(brands || 'not stated'))}${row('Manufacturer', esc(mfr || 'not stated'))}${row('Boxed warning on label', lab.boxed_warning ? 'yes' : 'none listed')}${ind ? `<div class="m" style="margin-top:4px">Indication (label text): ${esc(ind)}${ind.length >= 320 ? '...' : ''}</div>` : ''}` : '<div class="m">No FDA label found under this name.</div>'}
+      <div class="m" style="margin-top:8px"><b>Saudi SFDA</b> (lists stored in this app)</div><div class="m">${sfLine}</div>
+      <div class="m" style="margin-top:8px"><b>EMA</b>: not queried here. ${li('https://www.ema.europa.eu/en/search?search_api_fulltext=' + encodeURIComponent(d), 'Search EMA for ' + esc(d))}</div></div>`;
+  };
+  const h2h = pf.map((p) => {
+    const eh = p.e ? p.e.resultList?.result || [] : null; const ec = p.e ? p.e.hitCount : null; const cs = p.c ? p.c.studies || [] : null; const cc = p.c ? p.c.totalCount : null;
+    const eL = eh && eh.length ? '<ul style="margin:6px 0 6px 18px;padding:0">' + eh.map((r) => `<li>${li(r.pmid ? 'https://europepmc.org/article/MED/' + r.pmid : 'https://europepmc.org/search?query=' + encodeURIComponent(r.title), esc(r.title || 'untitled'))} <span class="m">(${esc(r.pubYear || '')}${r.journalTitle ? ', ' + esc(r.journalTitle) : ''}${r.pubTypeList && r.pubTypeList.pubType ? ', ' + esc([].concat(r.pubTypeList.pubType).filter((x) => /Randomized|Meta|Systematic/.test(x)).join('/')) : ''})</span></li>`).join('') + '</ul>' : '<div class="m">None found.</div>';
+    const cL = cs && cs.length ? '<ul style="margin:6px 0 6px 18px;padding:0">' + cs.map((s) => { const p0 = s.protocolSection; const id = p0.identificationModule; return `<li>${li('https://clinicaltrials.gov/study/' + id.nctId, esc(id.briefTitle || id.nctId))} <span class="m">(${esc(id.nctId)}, ${esc(p0.statusModule?.overallStatus || '')})</span></li>`; }).join('') + '</ul>' : '<div class="m">None found.</div>';
+    return `<div class="card"><h3 style="margin:0 0 6px">${esc(p.a)} and ${esc(p.b)}</h3>
+      <div><b>${fmt(ec)}</b> randomised trials, meta-analyses or systematic reviews mention both drugs in title or abstract (Europe PMC) ${li(_epmcUrl(p.typed), 'open all')}</div>${eL}
+      <div><b>${fmt(cc)}</b> registered trials list both drugs as interventions (ClinicalTrials.gov)</div>${cL}</div>`;
+  }).join('');
+  o.innerHTML = `<div class="card m" style="background:#fff8e6"><b>Read this first.</b> The counts below are research activity. A drug with more studies is not a better drug. The head-to-head section lists studies that mention both drugs in the title or abstract. I have not checked that each one is a direct comparison, so open it and read it before you quote it.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;align-items:start">${facts.map(card).join('')}</div>
+    <h3 style="margin:16px 0 6px">Head-to-head and direct-comparison evidence</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start">${h2h}</div>
+    <p class="m">Sources: Europe PMC (europepmc.org), ClinicalTrials.gov API v2, openFDA drug label API (api.fda.gov), SFDA lists collected by this app. Looked up ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC.</p>`;
 }
 const ago = (d) => (d ? new Date(d).toISOString().slice(0, 10) : 'never');
 
@@ -342,10 +392,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128111536'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128113343'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128111536');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128113343');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
