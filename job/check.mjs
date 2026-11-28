@@ -120,21 +120,26 @@ async function ema(w) {
 
 const AREA = { silodosin: ['benign prostatic hyperplasia', 'benign prostatic enlargement', 'BPH', 'lower urinary tract symptoms', 'LUTS', 'alpha-blocker'], diacerein: ['osteoarthritis'], tiotropium: ['COPD', 'chronic obstructive pulmonary disease', 'long-acting muscarinic antagonist'] };
 const areaOf = (w) => AREA[w.key] || [];
-async function areaGuidelines(w) { const a = areaOf(w); if (!a.length) return []; const r = await guidelinesEpmc({ ...w, since: null, query: a.map((x) => `"${x}"`).join(' OR ') }); return r.filter((x) => x.kind === 'guideline').slice(0, 150); }
+async function areaGuidelines(w) { const a = areaOf(w); if (!a.length) return []; const r = await guidelinesEpmc({ ...w, since: null, query: a.map((x) => `"${x}"`).join(' OR ') }); const AT = a.map((z) => z.toLowerCase()); return r.filter((x) => x.kind === 'guideline' && AT.some((z) => x.title.toLowerCase().includes(z)) && /guideline|recommendation|consensus|position statement|guidance|standards? of care/i.test(x.title) && !/^reply|letter to the editor|\bcohort\b|disparities|sex differences|survey|a review of/i.test(x.title)).map((x) => ({ ...x, abstract: x.abstract.replace(/^\[Verified:/, '[Area-verified:') })).slice(0, 150); }
 const FEEDS = [['MHRA drug and device alerts', 'https://www.gov.uk/drug-device-alerts.atom'], ['MHRA news', 'https://www.gov.uk/search/news-and-communications.atom?organisations%5B%5D=medicines-and-healthcare-products-regulatory-agency'], ['MedPage Today', 'https://www.medpagetoday.com/rss/headlines.xml'], ['Pharmaceutical Technology', 'https://www.pharmaceutical-technology.com/feed/'], ['BioPharma Dive', 'https://www.biopharmadive.com/feeds/news/'], ['News-Medical', 'https://www.news-medical.net/syndication.axd?format=rss']];
 const feedCache = new Map();
 const parseFeed = (xml, src) => { const out = []; for (const m of xml.matchAll(/<(item|entry)[ >]([\s\S]*?)<\/\1>/g)) { const it = m[2]; const g = (t) => (it.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`)) || [])[1] || '';
-  const strip = (x) => clean(x.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;[^&]*?&gt;/g, ' ')).replace(/\s+/g, ' ');
+  const strip = (x) => clean(x.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;[^&]*?&gt;/g, ' ')).replace(/&amp;nbsp;|&nbsp;|\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
   const link = (it.match(/<link[^>]*href="([^"]+)"/) || [])[1] || strip(g('link')); const dt = g('pubDate') || g('updated') || g('published'); let d = null; try { d = dt ? new Date(dt.trim()).toISOString().slice(0, 10) : null; } catch (e) { /* none */ }
   const srcTag = strip(g('source')); out.push({ title: strip(g('title')), link, desc: strip(g('description') || g('summary') || g('content')).slice(0, 600), date: d, src: srcTag || src }); } return out; };
 async function getFeed(name, url) { if (!feedCache.has(url)) feedCache.set(url, (async () => { try { const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 OthmanEvidenceRadar/1.0' } }); if (!r.ok) throw new Error(r.status); return parseFeed(await r.text(), name); } catch (e) { log.push(`news feed ${name}: ERROR ${e.message}`); return []; } })()); return feedCache.get(url); }
+const NEWS_BLOCK = /TradingView|Kalkine|MarketScreener|Investing\.com|Seeking Alpha|Simply Wall|Yahoo Finance|stock price|share price|price target|earnings|\bNASDAQ\b|\bASX\b|\bSEK\b|Bioengineer|SciTechDaily|Nature\b|Springer|ScienceDirect|MDPI|Frontiers|Wiley|Cureus|PubMed|PMC\b|ResearchGate|medRxiv|bioRxiv|Elsevier|BMC\b|Oxford Academic|Taylor & Francis|SAGE|arXiv|BPH Energy/i;
+const RESEARCHY = /market size|forecast, 20|machine learning|deep learning|vision transformer|neural network|algorithm|in vitro|\bmice\b|\brats?\b|nanoparticle|spectroscop|bioinformatic|transcriptom|single-cell|\bmodel predicts|\bAI model/i;
+const SIGNAL = /approv|\bFDA\b|\bEMA\b|MHRA|\bNICE\b|CHMP|launch|phase [123I]|trial|guideline|recall|safety|warning|\blabel|submission|pipeline|\bdrug|inhaler|therapy|treatment|market authori/i;
 async function news(w) {
-  const terms = termsOf(w).concat(areaOf(w)); const cutoff = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10); let items = [];
+  const terms0 = termsOf(w); const terms = terms0.concat(areaOf(w)); const cutoff = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10); let items = [];
   for (const [n, u] of FEEDS) items = items.concat(await getFeed(n, u));
   for (const t of terms.slice(0, 10)) items = items.concat(await getFeed('Google News', `https://news.google.com/rss/search?q=${encodeURIComponent('"' + t + '"')}&hl=en-US&gl=US&ceid=US:en`));
   const out = [], seen = new Set();
   for (const x of items) { if (!x.title || !x.link || (x.date && x.date < cutoff)) continue;
-    if (!wordIn(x.title + ' ' + x.desc, terms) || /BPH Energy|ASX:\s*BPH|TradingView|Kalkine|MarketScreener|Investing\.com|Seeking Alpha|Simply Wall|Yahoo Finance|stock price|share price|\bNASDAQ\b|\bASX:/i.test(x.title + ' ' + x.src)) continue;
+    if (!wordIn(x.title + ' ' + x.desc, terms)) continue;
+    const hay = x.title + ' ' + x.src; if (NEWS_BLOCK.test(hay) || RESEARCHY.test(x.title)) continue;
+    if (!wordIn(x.title + ' ' + x.desc, terms0) && !SIGNAL.test(x.title + ' ' + x.desc)) continue;
     const nk = x.title.toLowerCase().replace(/ - [^-]{2,40}$/, '').replace(/[^a-z0-9]+/g, ' ').trim(); if (seen.has(nk)) continue; seen.add(nk);
     out.push({ uid: 'news:' + nk.slice(0, 120), kind: 'news', title: x.title, pub_date: x.date, study_type: 'News', journal: x.src, is_oa: false, url: x.link, abstract: x.desc }); }
   return out;
