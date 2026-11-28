@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128113523';
-import { pick } from './export.js?v=20261128113523';
+import { CFG } from './config.js?v=20261128113655';
+import { pick } from './export.js?v=20261128113655';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -251,7 +251,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128113523');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128113655');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -317,7 +317,7 @@ async function runCompare(m, drugs) {
   };
   const h2h = pf.map((p) => {
     const eh = p.e ? p.e.resultList?.result || [] : null; const ec = p.e ? p.e.hitCount : null; const cs = p.c ? p.c.studies || [] : null; const cc = p.c ? p.c.totalCount : null;
-    const eL = eh && eh.length ? '<ul style="margin:6px 0 6px 18px;padding:0">' + eh.map((r) => `<li>${li(r.pmid ? 'https://europepmc.org/article/MED/' + r.pmid : 'https://europepmc.org/search?query=' + encodeURIComponent(r.title), esc(String(r.title || 'untitled').replace(/<[^>]+>/g, '')))} <span class="m">(${esc(r.pubYear || '')}${r.journalTitle ? ', ' + esc(r.journalTitle) : ''}${r.pubTypeList && r.pubTypeList.pubType ? ', ' + esc([].concat(r.pubTypeList.pubType).filter((x) => /Randomized|Meta|Systematic/.test(x)).join('/')) : ''})</span></li>`).join('') + '</ul>' : '<div class="m">None found.</div>';
+    const eL = eh && eh.length ? '<ul style="margin:6px 0 6px 18px;padding:0">' + eh.map((r) => `<li>${li(r.pmid ? 'https://europepmc.org/article/MED/' + r.pmid : 'https://europepmc.org/search?query=' + encodeURIComponent(r.title), esc((() => { const t = document.createElement('textarea'); t.innerHTML = String(r.title || 'untitled'); return t.value.replace(/<[^>]+>/g, ''); })()))} <span class="m">(${esc(r.pubYear || '')}${r.journalTitle ? ', ' + esc(r.journalTitle) : ''}${r.pubTypeList && r.pubTypeList.pubType ? ', ' + esc([].concat(r.pubTypeList.pubType).filter((x) => /Randomized|Meta|Systematic/.test(x)).join('/')) : ''})</span></li>`).join('') + '</ul>' : '<div class="m">None found.</div>';
     const cL = cs && cs.length ? '<ul style="margin:6px 0 6px 18px;padding:0">' + cs.map((s) => { const p0 = s.protocolSection; const id = p0.identificationModule; return `<li>${li('https://clinicaltrials.gov/study/' + id.nctId, esc(id.briefTitle || id.nctId))} <span class="m">(${esc(id.nctId)}, ${esc(p0.statusModule?.overallStatus || '')})</span></li>`; }).join('') + '</ul>' : '<div class="m">None found.</div>';
     return `<div class="card"><h3 style="margin:0 0 6px">${esc(p.a)} and ${esc(p.b)}</h3>
       <div><b>${fmt(ec)}</b> randomised trials, meta-analyses or systematic reviews mention both drugs in title or abstract (Europe PMC) ${li(_epmcUrl(p.typed), 'open all')}</div>${eL}
@@ -392,10 +392,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128113523'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128113655'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128113523');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128113655');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
