@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128021809';
-import { pick } from './export.js?v=20261128021809';
+import { CFG } from './config.js?v=20261128075050';
+import { pick } from './export.js?v=20261128075050';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -159,7 +159,7 @@ async function render() {
     m.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { window._t = b.dataset.t; window._lim = 100; render(); }));
     m.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { window._g = b.dataset.g; window._lim = 100; render(); }));
     m.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => (window._lim = 100)));
-    $('ppt').onclick = () => buildPpt(d, list); $('mp').onclick = () => meetingPack(d, list); $('rf').onclick = () => { window._jobdone = {}; startFetch(drug); }; const sq = $('spq'); if (sq) sq.oninput = () => { const v = sq.value.toLowerCase(); m.querySelectorAll('[data-sp]').forEach((c) => c.classList.toggle('hide', !c.dataset.sp.includes(v))); };
+    $('ppt').onclick = () => buildPpt(d, list); $('mp').onclick = () => meetingPack(d, list); $('rf').onclick = () => { window._jobdone = {}; startFetch(drug); }; if ($('spq')) wireNotes(m); const sq = $('spq'); if (sq) sq.oninput = () => { const v = sq.value.toLowerCase(); m.querySelectorAll('[data-sp]').forEach((c) => c.classList.toggle('hide', !c.dataset.sp.includes(v))); };
      $('exp').onclick = () => exportSummary(d, list); $('gl').onclick = () => glance(d, list);
     $('rm').onclick = async () => { if (confirm('Remove this from your list?')) { await sb.from('watchlist').delete().eq('drug_key', drug); drug = null; view = 'home'; await loadWl(); render(); } };
     await sb.from('alerts').update({ read: true }).in('record_id', list.map((r) => r.id)).eq('read', false); loadWl();
@@ -190,6 +190,14 @@ async function homeView(m) {
 }
 const COUNTRIES = ['United States', 'USA', 'United Kingdom', 'UK', 'Germany', 'France', 'Italy', 'Spain', 'Egypt', 'Saudi Arabia', 'China', 'Japan', 'Korea', 'India', 'Canada', 'Australia', 'Brazil', 'Netherlands', 'Belgium', 'Switzerland', 'Sweden', 'Denmark', 'Norway', 'Turkey', 'Iran', 'Pakistan', 'Vietnam', 'Thailand', 'Malaysia', 'Taiwan', 'Poland', 'Greece', 'Portugal', 'Austria', 'Mexico', 'Argentina', 'United Arab Emirates', 'Jordan', 'Lebanon', 'Singapore', 'Hong Kong', 'Israel', 'Russia', 'Ukraine', 'Indonesia', 'Nigeria', 'South Africa', 'Ireland', 'Finland', 'Czech Republic', 'Hungary'];
 const countryOf = (a) => COUNTRIES.find((c) => new RegExp('\\b' + c + '\\b', 'i').test(a || '')) || '';
+
+const snKey = (e) => (e.orcid ? 'orcid:' + e.orcid : 'n:' + e.n.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+async function wireNotes(root) {
+  const { data } = await sb.from('speaker_notes').select('skey,note,tags'); const m = new Map((data || []).map((r) => [r.skey, r]));
+  root.querySelectorAll('[data-tg]').forEach((i) => { const r = m.get(i.dataset.tg); if (r) i.value = r.tags || ''; });
+  root.querySelectorAll('[data-nt]').forEach((i) => { const r = m.get(i.dataset.nt); if (r) i.value = r.note || ''; });
+  root.querySelectorAll('[data-sv]').forEach((b) => (b.onclick = async () => { const k = b.dataset.sv; const tg = root.querySelector(`[data-tg="${CSS.escape(k)}"]`).value, nt = root.querySelector(`[data-nt="${CSS.escape(k)}"]`).value; const { error } = await sb.from('speaker_notes').upsert({ skey: k, name: b.dataset.nm, tags: tg, note: nt, updated_at: new Date().toISOString() }, { onConflict: 'user_id,skey' }); root.querySelector(`[data-ss="${CSS.escape(k)}"]`).textContent = error ? ' Not saved: ' + error.message : ' Saved'; }));
+}
 function speakersHtml(list) {
   const map = new Map();
   for (const r of list) for (const a of r.authors || []) { if (!a?.n) continue; const k = a.n.toLowerCase().replace(/\./g, '').trim(); const e = map.get(k) || { n: a.n, aff: '', orcid: '', email: '', pubs: [], trials: [] }; if (!e.aff && a.a) e.aff = a.a; if (!e.orcid && a.o) e.orcid = a.o; const em = (a.a || '').match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/); if (em && !e.email) e.email = em[0]; if (r.kind === 'trial') e.trials.push({ r, role: a.role }); else e.pubs.push(r); map.set(k, e); }
@@ -197,7 +205,7 @@ function speakersHtml(list) {
   if (!arr.length) return '<div class="card m">No author data stored yet for this item. It is filled by the next fetch (use Refresh).</div>';
   return `<p class="m">Authors and investigators taken from public publication and ClinicalTrials.gov records stored for this item. Affiliation, ORCID and an email appear only when the paper or registry itself publishes them. Country is read from the affiliation text. Names with initials only can belong to different people, so check the affiliation. LinkedIn links are search links, nothing is scraped. No phone numbers or private contact details are collected.</p><div class="row"><input id="spq" placeholder="Filter by name, institution or country" style="flex:1"><button class="p" id="spcsv">Export all ${all.length} speakers (CSV)</button></div>` + arr.map((e) => {
     const c = countryOf(e.aff); const key = (e.n + ' ' + e.aff + ' ' + c).toLowerCase();
-    return `<div class="card" data-sp="${esc(key)}"><div><b>${esc(e.n)}</b> ${c ? `<span class="tag t-oa">${esc(c)}</span>` : ''}${e.orcid ? `<a class="btn" style="margin-left:6px" href="https://orcid.org/${esc(e.orcid)}" target="_blank" rel="noopener">ORCID ${esc(e.orcid)}</a>` : ''}</div><div class="m">${esc(e.aff || 'Affiliation not published in the record')}</div><div class="m">${e.pubs.length} publication${e.pubs.length === 1 ? '' : 's'} on this topic${e.trials.length ? ' · ' + e.trials.length + ' trial role' + (e.trials.length === 1 ? '' : 's') + ': ' + esc([...new Set(e.trials.map((t) => (t.role || '').replace(/_/g, ' ').toLowerCase()))].join(', ')) : ''}${e.email ? ' · Email printed in the paper: ' + esc(e.email) : ''}</div><div class="m">Email: ${e.email ? esc(e.email) + ' (printed in the paper)' : 'not published in the records'} · Phone: not publicly available in the records · LinkedIn: <a href="https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(e.n + ' ' + (e.aff || '').split(',').slice(0, 2).join(' '))}" target="_blank" rel="noopener">people search (name + affiliation)</a></div>${e.orcid ? `<div class="m"><button data-oc="${esc(e.orcid)}">Check public ORCID profile</button> <span id="oc-${esc(e.orcid)}"></span></div>` : ''}<details><summary class="m">Show publications and trials</summary>${e.pubs.slice(0, 8).map((r) => `<div class="m">· <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 110))}</a> (${esc(String(r.pub_date || '').slice(0, 4))})</div>`).join('')}${e.trials.slice(0, 5).map((t) => `<div class="m">· Trial: <a href="${esc(t.r.url)}" target="_blank" rel="noopener">${esc(t.r.title.slice(0, 110))}</a></div>`).join('')}</details></div>`; }).join('');
+    return `<div class="card" data-sp="${esc(key)}"><div><b>${esc(e.n)}</b> ${c ? `<span class="tag t-oa">${esc(c)}</span>` : ''}${e.orcid ? `<a class="btn" style="margin-left:6px" href="https://orcid.org/${esc(e.orcid)}" target="_blank" rel="noopener">ORCID ${esc(e.orcid)}</a>` : ''}</div><div class="m">${esc(e.aff || 'Affiliation not published in the record')}</div><div class="m">${e.pubs.length} publication${e.pubs.length === 1 ? '' : 's'} on this topic${e.trials.length ? ' · ' + e.trials.length + ' trial role' + (e.trials.length === 1 ? '' : 's') + ': ' + esc([...new Set(e.trials.map((t) => (t.role || '').replace(/_/g, ' ').toLowerCase()))].join(', ')) : ''}${e.email ? ' · Email printed in the paper: ' + esc(e.email) : ''}</div><div class="m">Email: ${e.email ? esc(e.email) + ' (printed in the paper)' : 'not published in the records'} · Phone: not publicly available in the records · LinkedIn: <a href="https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(e.n + ' ' + (e.aff || '').split(',').slice(0, 2).join(' '))}" target="_blank" rel="noopener">people search (name + affiliation)</a></div>${e.orcid ? `<div class="m"><button data-oc="${esc(e.orcid)}">Check public ORCID profile</button> <span id="oc-${esc(e.orcid)}"></span></div>` : ''}<div class="m"><b>My notes and tags</b> (private to you)<div class="row"><input data-tg="${esc(snKey(e))}" placeholder="Tags, e.g. KOL, advisory board, EAU" style="flex:1 1 200px"><button data-sv="${esc(snKey(e))}" data-nm="${esc(e.n)}">Save</button></div><textarea data-nt="${esc(snKey(e))}" rows="2" placeholder="Your notes about this speaker" style="width:100%;box-sizing:border-box"></textarea><span class="m" data-ss="${esc(snKey(e))}"></span></div><details><summary class="m">Show publications and trials</summary>${e.pubs.slice(0, 8).map((r) => `<div class="m">· <a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title.slice(0, 110))}</a> (${esc(String(r.pub_date || '').slice(0, 4))})</div>`).join('')}${e.trials.slice(0, 5).map((t) => `<div class="m">· Trial: <a href="${esc(t.r.url)}" target="_blank" rel="noopener">${esc(t.r.title.slice(0, 110))}</a></div>`).join('')}</details></div>`; }).join('');
 }
 async function orcidLookup(id, out) {
   out.textContent = 'Checking…';
@@ -234,7 +242,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128021809');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128075050');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -325,10 +333,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128021809'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128075050'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128021809');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128075050');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
