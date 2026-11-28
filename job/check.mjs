@@ -134,7 +134,7 @@ async function news(w) {
   for (const t of terms.slice(0, 10)) items = items.concat(await getFeed('Google News', `https://news.google.com/rss/search?q=${encodeURIComponent('"' + t + '"')}&hl=en-US&gl=US&ceid=US:en`));
   const out = [], seen = new Set();
   for (const x of items) { if (!x.title || !x.link || (x.date && x.date < cutoff)) continue;
-    if (!wordIn(x.title + ' ' + x.desc, terms) || /BPH Energy|ASX:\s*BPH/i.test(x.title + ' ' + x.desc)) continue;
+    if (!wordIn(x.title + ' ' + x.desc, terms) || /BPH Energy|ASX:\s*BPH|TradingView|Kalkine|MarketScreener|Investing\.com|Seeking Alpha|Simply Wall|Yahoo Finance|stock price|share price|\bNASDAQ\b|\bASX:/i.test(x.title + ' ' + x.src)) continue;
     const nk = x.title.toLowerCase().replace(/ - [^-]{2,40}$/, '').replace(/[^a-z0-9]+/g, ' ').trim(); if (seen.has(nk)) continue; seen.add(nk);
     out.push({ uid: 'news:' + nk.slice(0, 120), kind: 'news', title: x.title, pub_date: x.date, study_type: 'News', journal: x.src, is_oa: false, url: x.link, abstract: x.desc }); }
   return out;

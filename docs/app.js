@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128015857';
-import { pick } from './export.js?v=20261128015857';
+import { CFG } from './config.js?v=20261128020420';
+import { pick } from './export.js?v=20261128020420';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -179,7 +179,7 @@ async function render() {
 async function homeView(m) {
   const { data: al } = await sb.from('alerts').select('records(drug_key,rel)').eq('read', false); const unread = {}; (al || []).forEach((a) => { const k = a.records?.rel === 'weak' ? null : a.records?.drug_key; if (k) unread[k] = (unread[k] || 0) + 1; });
   const cards = await Promise.all(wl.map(async (d) => {
-    const [{ count }, { data: last }, { data: jb }] = await Promise.all([sb.from('records').select('id', { count: 'exact', head: true }).neq('rel', 'weak').eq('drug_key', d.drug_key), sb.from('records').select('title,pub_date,kind').neq('rel', 'weak').eq('drug_key', d.drug_key).order('pub_date', { ascending: false, nullsFirst: false }).limit(1), sb.from('fetch_jobs').select('status,message').eq('drug_key', d.drug_key).maybeSingle()]);
+    const [{ count }, { data: last }, { data: jb }] = await Promise.all([sb.from('records').select('id', { count: 'exact', head: true }).neq('rel', 'weak').neq('kind', 'news').eq('drug_key', d.drug_key), sb.from('records').select('title,pub_date,kind').neq('rel', 'weak').eq('drug_key', d.drug_key).order('pub_date', { ascending: false, nullsFirst: false }).limit(1), sb.from('fetch_jobs').select('status,message').eq('drug_key', d.drug_key).maybeSingle()]);
     const busy = jb && (jb.status === 'queued' || jb.status === 'running'); const l = last?.[0];
     return `<div class="hc" data-hd="${esc(d.drug_key)}">${unread[d.drug_key] ? `<span class="new">${unread[d.drug_key]} new</span>` : ''}<h3>${d.kind === 'area' ? '◎ ' : ''}${esc(d.label)}</h3><div class="m">${d.kind === 'area' ? 'Therapy area' : 'Drug'}</div><div class="n"><span><b>${count || 0}</b>items</span><span><b>${unread[d.drug_key] || 0}</b>new alerts</span></div><div class="l">${busy ? 'Fetching the full backlog…' : l ? `<span class="m">Latest · ${esc(l.pub_date || '')} · ${esc(l.kind)}</span><br>${esc(l.title.slice(0, 120))}` : 'Nothing stored yet.'}</div></div>`;
   }));
@@ -234,7 +234,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128015857');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128020420');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -274,7 +274,7 @@ async function newsView(m) {
   const F = window._nf || 'all'; const all = data || []; const rows = all.filter((r) => F === 'all' || r.drug_key === F);
   m.innerHTML = `<div class="top"><h2>News</h2></div><p class="m">News about your watchlist drugs and their therapy areas only. News is not evidence: it comes from public feeds (Google News search per drug and therapy-area term, MHRA, MedPage Today, Pharmaceutical Technology, BioPharma Dive, News-Medical), is checked once a day, and may miss items. Always open the source.</p>
 <div class="row"><button data-nf="all" ${F === 'all' ? 'class="p"' : ''}>All (${all.length})</button>${Object.entries(lab).map(([k, l]) => `<button data-nf="${esc(k)}" ${F === k ? 'class="p"' : ''}>${esc(l)} (${all.filter((r) => r.drug_key === k).length})</button>`).join('')}</div>` +
-    (rows.length ? rows.slice(0, 150).map((r) => `<div class="card"><div><span class="tag">NEWS, NOT EVIDENCE</span><span class="tag" style="background:#eef6ff;color:#1b5e9e">${r.rel === 'area' ? 'THERAPY AREA' : 'DRUG'}: ${esc(lab[r.drug_key] || r.drug_key)}</span></div><div class="title">${esc(r.title)}</div><div class="m">${esc(r.journal || '')} · ${esc(r.pub_date || 'date not stated')}</div>${r.abstract && r.abstract.length > 20 && !/^<a /.test(r.abstract) ? `<p class="m">${esc(r.abstract.slice(0, 220))}</p>` : ''}<div class="row"><a class="btn p" href="${esc(r.url)}" target="_blank" rel="noopener">Open source</a></div></div>`).join('') : '<div class="card m">No news found for your watchlist yet. The daily check looks for new items.</div>');
+    (rows.length ? rows.slice(0, 150).map((r) => `<div class="card"><div><span class="tag">NEWS, NOT EVIDENCE</span><span class="tag" style="background:#eef6ff;color:#1b5e9e">${r.rel === 'area' ? 'THERAPY AREA' : 'DRUG'}: ${esc(lab[r.drug_key] || r.drug_key)}</span></div><div class="title">${esc(r.title)}</div><div class="m">${esc(r.journal || '')} · ${esc(r.pub_date || 'date not stated')}</div>${r.abstract && r.abstract.length > 20 && !/&nbsp;|^<a /.test(r.abstract) && !r.abstract.toLowerCase().startsWith(r.title.toLowerCase().slice(0, 25)) ? `<p class="m">${esc(r.abstract.slice(0, 220))}</p>` : ''}<div class="row"><a class="btn p" href="${esc(r.url)}" target="_blank" rel="noopener">Open source</a></div></div>`).join('') : '<div class="card m">No news found for your watchlist yet. The daily check looks for new items.</div>');
   m.querySelectorAll('[data-nf]').forEach((b) => (b.onclick = () => { window._nf = b.dataset.nf; render(); }));
 }
 async function saView(m) {
@@ -286,7 +286,7 @@ async function saView(m) {
   let body = '';
   if (tab === 'expected') body = '<div class="card"><b>Not public.</b><p class="m">SFDA does not publish which companies plan to apply, or when. What is public: drugs already registered, drugs under registration (applied), and SFDA news. This tab follows the first two and tags each new entry the day the radar first sees it. For the pipeline of expected products, the usual route is regulatory intelligence from the originator companies or the SFDA pre-submission meetings.</p></div>';
   else if (tab === 'news') body = by('news').slice(0, 60).map((x) => `<div class="card"><div class="title">${esc(x.trade)}</div><div class="m">First seen ${ago(x.first_seen)}</div><div class="row"><a class="btn p" href="${esc(x.details_url)}" target="_blank" rel="noopener">Open on SFDA</a><button data-sh="${esc(x.details_url)}|${esc(x.trade)}">Share</button></div></div>`).join('') || '<div class="card m">No SFDA news matches your watchlist drugs or therapy areas.</div>';
-  else { const rows = by(tab).filter(hit).slice(0, 200); body = (rows.length ? `<div class="card" style="overflow:auto"><table class="tb"><tr><th>Trade name</th><th>Scientific name</th><th>Strength</th><th>Form</th><th>${tab === 'approved' ? 'Approval date' : 'Company'}</th><th>First seen</th></tr>${rows.map((x) => `<tr><td>${esc(x.trade)}</td><td>${esc(x.scientific)}</td><td>${esc(x.strength)}</td><td>${esc(x.form)}</td><td>${esc(tab === 'approved' ? x.item_date : x.company)}</td><td>${ago(x.first_seen)}</td></tr>`).join('')}</table></div>` : '<div class="card m">No SFDA entries match your watchlist drugs or therapy areas. Use "Show everything SFDA lists" to see all.</div>'); }
+  else { const rows = by(tab).filter(hit).slice(0, 200); body = (rows.length ? `<div class="card" style="overflow:auto"><table class="tb"><tr><th>Trade name</th><th>Scientific name</th><th>Strength</th><th>Form</th><th>${tab === 'approved' ? 'Approval date' : 'Company'}</th><th>First seen</th><th>Matches your watchlist</th></tr>${rows.map((x) => `<tr><td>${esc(x.trade)}</td><td>${esc(x.scientific)}</td><td>${esc(x.strength)}</td><td>${esc(x.form)}</td><td>${esc(tab === 'approved' ? x.item_date : x.company)}</td><td>${ago(x.first_seen)}</td><td>${relTo([x.trade, x.scientific].join(' '), W).map((h) => esc(h.w.label) + (h.how === 'area' ? ' (therapy area)' : ' (drug)')).join(', ') || 'not matched'}</td></tr>`).join('')}</table></div>` : '<div class="card m">No SFDA entries match your watchlist drugs or therapy areas. Use "Show everything SFDA lists" to see all.</div>'); }
   m.innerHTML = `<div class="top"><h2>Saudi Arabia / SFDA</h2><a class="btn" href="https://sfda.gov.sa/en/drugs-list" target="_blank" rel="noopener">Full SFDA drug list (with prices)</a></div><p class="m">Showing only SFDA items that match your watchlist drugs and their therapy areas (${showAll ? 'all ' + all0.length + ' stored items shown' : all.length + ' of ' + all0.length + ' stored items match'}).</p><div class="row">${tabs.map(([k, l]) => `<button data-t="${k}" ${tab === k ? 'class="p"' : ''}>${l}</button>`).join('')}<button id="saall">${showAll ? 'Show only my watchlist' : 'Show everything SFDA lists'}</button></div>${tab === 'approved' || tab === 'under_registration' ? `<input id="saq" placeholder="Filter by drug, company or form" value="${esc(window._saq || '')}">` : ''}${body}<p class="disc">Source: public SFDA pages (Drug Approvals, Under Studying List, News). Drugs on your watchlist that appear here also create alerts.</p>`;
   m.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { window._sat = b.dataset.t; render(); })); $('saall').onclick = () => { window._saAll = !window._saAll; render(); };
   const f = $('saq'); if (f) f.oninput = () => { window._saq = f.value; clearTimeout(window._sat2); window._sat2 = setTimeout(() => { render().then(() => { const g = $('saq'); g.focus(); g.setSelectionRange(g.value.length, g.value.length); }); }, 300); };
@@ -304,10 +304,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128015857'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128020420'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128015857');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128020420');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
