@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128075515';
-import { pick } from './export.js?v=20261128075515';
+import { CFG } from './config.js?v=20261128075710';
+import { pick } from './export.js?v=20261128075710';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -76,7 +76,7 @@ function pollJob(key) {
     if (view === 'drug' && drug === key && box) {
       if (j && (j.status === 'queued' || j.status === 'running')) { box.innerHTML = `<div class="card"><b>Fetching everything about this item…</b><div class="m">${esc(j.message || '')} ${j.count ? j.count + ' stored so far' : ''}</div><div class="bar"><i></i></div></div>`; }
       else if (j && j.status === 'error') box.innerHTML = `<div class="card m" style="color:#b3261e">${esc(j.message)}</div>`;
-      else if (j && j.status === 'done') { box.innerHTML = `<div class="card m">${esc(j.message)}</div>`; if (!window._jobdone?.[key]) { (window._jobdone ||= {})[key] = 1; await render(); return; } }
+      else if (j && j.status === 'done') { box.innerHTML = `<div class="card m">${esc(j.message)}</div>`; if (!window._jobdone?.[key]) { (window._jobdone ||= {})[key] = 1; if (window._lc) delete window._lc[key]; await render(); return; } }
     }
     if (j && (j.status === 'queued' || j.status === 'running' || !j)) pollT = setTimeout(tick, 4000);
     else if (!j) pollT = setTimeout(tick, 4000);
@@ -133,7 +133,15 @@ async function render() {
     wire(m, list); const mr = $('mr'); if (mr) mr.onclick = async () => { await sb.from('alerts').update({ read: true }).eq('read', false); loadWl(); render(); };
   } else if (view === 'drug') {
     const d = wl.find((x) => x.drug_key === drug); if (!d) { view = 'home'; return render(); }
-    let list = []; for (let from = 0; from < 10000; from += 1000) { const { data: pg } = await sb.from('records').select('snap,nsz,q,cited_by,rel,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status').eq('drug_key', drug).order('pub_date', { ascending: false }).range(from, from + 999); list = list.concat(pg || []); if ((pg || []).length < 1000) break; }
+    const COLS = 'snap,nsz,q,cited_by,rel,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
+    window._lc ||= {}; let list; const hit = window._lc[drug];
+    if (hit && Date.now() - hit.t < 300000 && !window._jobdone?.__fresh) list = hit.l.slice();
+    else {
+      m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2></div><div class="card"><b>Loading everything stored for ${esc(d.label)}…</b><div class="m">Large items take a few seconds the first time. Next opens are instant.</div><div class="bar"><i></i></div></div>`;
+      const { count } = await sb.from('records').select('id', { count: 'exact', head: true }).eq('drug_key', drug); const n = Math.min(count || 0, 20000);
+      const pages = await Promise.all(Array.from({ length: Math.ceil(n / 1000) }, (_, k) => sb.from('records').select(COLS).eq('drug_key', drug).order('pub_date', { ascending: false }).order('id').range(k * 1000, k * 1000 + 999)));
+      list = pages.flatMap((p) => p.data || []); window._lc[drug] = { t: Date.now(), l: list.slice() };
+    }
     const weak = list.filter((r) => r.rel === 'weak'); list = list.filter((r) => r.rel !== 'weak'); window._weak = weak; if (window._sr) { const ix = new Map(window._sr.map((x, i) => [x.id, i])); list = list.filter((r) => ix.has(r.id)).map((r) => ({ ...r, _hl: hlTitle(window._sr[ix.get(r.id)].hl) })).sort((a, b) => ix.get(a.id) - ix.get(b.id)); }
     const { data: fj } = await sb.from('fetch_jobs').select('checked,status').eq('drug_key', drug).maybeSingle(); window._checked = fj?.checked || ''; cache = Object.fromEntries(list.map((r) => [r.id, r]));
     if (!m.isConnected) return;
@@ -159,7 +167,7 @@ async function render() {
     m.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { window._t = b.dataset.t; window._lim = 100; render(); }));
     m.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { window._g = b.dataset.g; window._lim = 100; render(); }));
     m.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => (window._lim = 100)));
-    $('ppt').onclick = () => buildPpt(d, list); $('mp').onclick = () => meetingPack(d, list); $('rf').onclick = () => { window._jobdone = {}; startFetch(drug); }; if ($('spq')) wireNotes(m); const sq = $('spq'); if (sq) sq.oninput = () => { const v = sq.value.toLowerCase(); m.querySelectorAll('[data-sp]').forEach((c) => c.classList.toggle('hide', !c.dataset.sp.includes(v))); };
+    $('ppt').onclick = () => buildPpt(d, list); $('mp').onclick = () => meetingPack(d, list); $('rf').onclick = () => { delete window._lc[drug]; window._jobdone = {}; startFetch(drug); }; if ($('spq')) wireNotes(m); const sq = $('spq'); if (sq) sq.oninput = () => { const v = sq.value.toLowerCase(); m.querySelectorAll('[data-sp]').forEach((c) => c.classList.toggle('hide', !c.dataset.sp.includes(v))); };
      $('exp').onclick = () => exportSummary(d, list); $('gl').onclick = () => glance(d, list);
     $('rm').onclick = async () => { if (confirm('Remove this from your list?')) { await sb.from('watchlist').delete().eq('drug_key', drug); drug = null; view = 'home'; await loadWl(); render(); } };
     await sb.from('alerts').update({ read: true }).in('record_id', list.map((r) => r.id)).eq('read', false); loadWl();
@@ -242,7 +250,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128075515');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128075710');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -333,10 +341,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128075515'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128075710'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128075515');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128075710');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
