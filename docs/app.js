@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128021036';
-import { pick } from './export.js?v=20261128021036';
+import { CFG } from './config.js?v=20261128021221';
+import { pick } from './export.js?v=20261128021221';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -144,7 +144,7 @@ async function render() {
     const S = window._s || {}; const SEARCH = `<div class="card" id="sbox"><div class="row"><input id="q" style="flex:1 1 260px;width:auto;min-width:220px" placeholder='Search title, abstract, authors. Use "exact phrase" and -exclude' value="${esc(S.q || '')}"><select id="sort" style="width:auto;flex:none"><option value="rel" ${S.sort !== 'new' ? 'selected' : ''}>Most relevant</option><option value="new" ${S.sort === 'new' ? 'selected' : ''}>Newest</option><option value="cited" ${S.sort === 'cited' ? 'selected' : ''}>Most cited</option></select><button class="p" id="qgo" style="flex:none">Search</button><button id="qclr">Clear</button></div><div class="row"><input id="yf"  type="number" placeholder="Year from" style="width:110px;flex:none" value="${esc(S.from || '')}"><input id="yt"  type="number" placeholder="Year to" style="width:110px;flex:none" value="${esc(S.to || '')}"><input id="jn"  placeholder="Journal contains" style="width:170px;flex:none" value="${esc(S.journal || '')}"><input id="cn"  placeholder="Author country (e.g. Egypt)" style="width:190px;flex:none" value="${esc(S.country || '')}"><input id="mn" type="number" min="0" placeholder="Min participants" style="width:150px;flex:none" value="${esc(S.minn || '')}"><select id="sq" style="width:auto;flex:none"><option value="">Any journal quartile</option>${['Q1','Q2','Q3','Q4'].map((k) => `<option ${S.qt === k ? 'selected' : ''}>${k}</option>`).join('')}</select><input id="mc" type="number" min="0" placeholder="Min citations" style="width:130px;flex:none" value="${esc(S.minc || '')}"><label class="m"><input id="oa" type="checkbox" style="width:auto" ${S.oa ? 'checked' : ''}> Open access only</label></div>${window._sr ? `<p class="m">${list.length} results${S.used && S.used.length ? ' · synonyms used: ' + esc(S.used.join('; ')) : ''}. "Smart" here means a medical synonym and abbreviation list plus stemmed full-text ranking; it is not AI and does not understand meaning.</p>` : ''}</div>`;
     const chips = f === 'study' ? `<div class="row" id="gchips"><button data-g="all" ${G === 'all' ? 'class="p"' : ''}>All studies (${list.filter((r) => r.kind === 'study').length})</button>${GR.map(([g, l]) => `<button data-g="${g}" ${G === g ? 'class="p"' : ''}>${l} (${gn(g)})</button>`).join('')}</div>${TOPS}<p class="m">Each study is placed in one study-type group only. Publication-type tags from Europe PMC decide first; title and abstract keywords are used only when the tags do not say. "Other" holds letters, comments, non-randomised trials and articles without a clear design.</p>` : '';
     const n = (k) => list.filter((r) => r.kind === k).length;
-    m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="rf">Refresh</button><button id="mp">Meeting pack (PPT)</button><button id="exp">Export Word summary</button><button id="rm">Remove</button></div></div>
+    m.innerHTML = `<div class="top"><h2>${esc(d.label)}</h2><div class="row" style="margin:0"><button class="p" id="ppt">Build PPT (<span id="sc">${sel.size}</span> selected)</button><button id="rf">Refresh</button><button id="gl">Evidence at a glance</button><button id="mp">Meeting pack (PPT)</button><button id="exp">Export Word summary</button><button id="rm">Remove</button></div></div>
 <div class="m" style="margin-top:6px">${list.filter((r) => r.kind !== 'news').length} items stored · ${n('study')} published studies (journals, via Europe PMC) · ${n('guideline')} guidelines · ${n('trial')} registered trials (ClinicalTrials.gov) · ${n('regulatory')} regulatory · ${n('news')} news · query: ${esc(d.query)}</div>
 <div id="jobbox"></div>${SEARCH}<div class="row">${['all', 'study', 'guideline', 'trial', 'regulatory', 'safety', 'news', 'speakers', 'weak'].map((k) => `<button data-f="${k}" ${f === k ? 'class="p"' : ''}>${({ all: 'All', study: 'Published studies', guideline: 'Guidelines', trial: 'Registered trials', regulatory: 'Regulatory', safety: 'Safety alerts', news: 'News', speakers: 'International speakers', weak: `Weak matches (${weak.length})` })[k]}</button>`).join('')}</div>` +
       chips + (f === 'speakers' ? speakersHtml(await withAuthors(list)) : !shown.length && f === 'regulatory' && fj?.status === 'done' ? `<div class="card m"><b>No regulatory items found for this term.</b> Sources checked: SFDA registered and under-registration lists, EMA referrals, EMA medicines, EMA news, FDA (Drugs@FDA). Result counts per source: ${esc(window._checked || 'n/a')}. Not covered because there is no public feed: Egyptian Drug Authority (EDA) and the SFDA full drug list.</div>` : shown.length ? shown.slice(0, window._lim || 100).map((r) => cardHtml(r, true)).join('') + (shown.length > (window._lim || 100) ? `<div class="row"><button id="more">Show more (${shown.length - (window._lim || 100)} left)</button></div>` : '') : (window._sr || f !== 'all' ? '<div class="card m">No results for these filters. Loosen a filter or press Clear.</div>' : '<div class="card m">Nothing stored yet. The full backlog is being fetched now, this page fills in by itself.</div>'));
@@ -160,7 +160,7 @@ async function render() {
     m.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { window._g = b.dataset.g; window._lim = 100; render(); }));
     m.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => (window._lim = 100)));
     $('ppt').onclick = () => buildPpt(d, list); $('mp').onclick = () => meetingPack(d, list); $('rf').onclick = () => { window._jobdone = {}; startFetch(drug); }; const sq = $('spq'); if (sq) sq.oninput = () => { const v = sq.value.toLowerCase(); m.querySelectorAll('[data-sp]').forEach((c) => c.classList.toggle('hide', !c.dataset.sp.includes(v))); };
-     $('exp').onclick = () => exportSummary(d, list);
+     $('exp').onclick = () => exportSummary(d, list); $('gl').onclick = () => glance(d, list);
     $('rm').onclick = async () => { if (confirm('Remove this from your list?')) { await sb.from('watchlist').delete().eq('drug_key', drug); drug = null; view = 'home'; await loadWl(); render(); } };
     await sb.from('alerts').update({ read: true }).in('record_id', list.map((r) => r.id)).eq('read', false); loadWl();
   } else if (view === 'saved') {
@@ -234,7 +234,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128021036');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128021221');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -263,6 +263,26 @@ async function compareView(m) {
 }
 const ago = (d) => (d ? new Date(d).toISOString().slice(0, 10) : 'never');
 
+
+function glanceData(d, list) {
+  const dt = (r) => String(r.pub_date || '').slice(0, 10); const byDate = (x, y) => dt(y).localeCompare(dt(x));
+  const own = list.filter((r) => r.kind !== 'news'); const drugOnly = (r) => r.rel !== 'area';
+  const st = own.filter((r) => r.kind === 'study'); const rct = st.filter((r) => r.grp === 'rct'); const meta = st.filter((r) => r.grp === 'meta');
+  const gl = own.filter((r) => r.kind === 'guideline'); const glD = gl.filter(drugOnly), glA = gl.filter((r) => !drugOnly(r));
+  const tr = own.filter((r) => r.kind === 'trial'); const rec = tr.filter((r) => /^recruiting|not_yet/i.test(r.status || ''));
+  const reg = own.filter((r) => r.kind === 'regulatory');
+  return { counts: [`${st.length} published studies (${rct.length} randomised trials, ${meta.length} meta-analyses or systematic reviews)`, `${glD.length} guidelines that mention ${d.label}${glA.length ? ' and ' + glA.length + ' therapy-area guidelines' : ''}`, `${tr.length} registered trials (${rec.length} recruiting or not yet recruiting)`, `${reg.length} regulatory items`],
+    sections: [['Newest guidelines', glD.slice().sort(byDate).slice(0, 3).concat(glD.length < 3 ? glA.slice().sort(byDate).slice(0, 3 - glD.length) : [])], ['Regulatory and safety (newest)', reg.slice().sort(byDate).slice(0, 4)], ['Most cited randomised trials and meta-analyses (citations: OpenAlex)', rct.concat(meta).filter((r) => r.cited_by != null).sort((x, y) => y.cited_by - x.cited_by).slice(0, 3)], ['Newest published studies', st.slice().sort(byDate).slice(0, 3)], ['Recruiting trials (most recently updated)', rec.slice().sort(byDate).slice(0, 3)]] };
+}
+function glance(d, list) {
+  const g = glanceData(d, list); const line = (r) => `${r.title} (${esc(String(r.pub_date || 'date n/a').slice(0, 10))}${r.journal ? ', ' + esc(r.journal) : ''}${r.cited_by != null ? ', cited by ' + r.cited_by : ''})`;
+  const box = document.createElement('div'); box.className = 'card'; box.id = 'glbox';
+  box.innerHTML = `<div class="row" style="justify-content:space-between"><b>Evidence at a glance: ${esc(d.label)}</b><span><button id="glcopy">Copy summary</button> <button id="glx">Close</button></span></div><ul>${g.counts.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` + g.sections.filter(([, r]) => r.length).map(([t, rs]) => `<p><b>${esc(t)}</b></p><ul>${rs.map((r) => `<li><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a> <span class="m">(${esc(String(r.pub_date || 'date n/a').slice(0, 10))}${r.journal ? ', ' + esc(r.journal) : ''}${r.cited_by != null ? ', cited by ' + r.cited_by : ''})</span></li>`).join('')}</ul>`).join('') + `<p class="disc">Built only from the records stored in this app, with links to each source. Counts are of stored records (weak matches excluded), not of everything published. No abstract is interpreted or summarised here. Generated ${new Date().toISOString().slice(0, 10)}.</p>`;
+  document.getElementById('glbox')?.remove(); const m = $('main') || document.querySelector('main') || document.getElementById('jobbox').parentNode; document.getElementById('jobbox').before(box);
+  $('glx').onclick = () => box.remove();
+  $('glcopy').onclick = async () => { const t = `Evidence at a glance: ${d.label}\n` + g.counts.map((c) => '- ' + c).join('\n') + '\n' + g.sections.filter(([, r]) => r.length).map(([h, rs]) => `\n${h}\n` + rs.map((r) => `- ${r.title} (${String(r.pub_date || 'date n/a').slice(0, 10)}${r.journal ? ', ' + r.journal : ''}${r.cited_by != null ? ', cited by ' + r.cited_by : ''}) ${r.url}`).join('\n')).join('\n') + `\n\nBuilt only from records stored in Othman Evidence Radar; counts are of stored records, not of all publications. Generated ${new Date().toISOString().slice(0, 10)}.`; try { await navigator.clipboard.writeText(t); $('glcopy').textContent = 'Copied'; } catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); $('glcopy').textContent = 'Copied'; } };
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 const AREA = { silodosin: ['benign prostatic', 'bph', 'lower urinary tract', 'luts', 'alpha-blocker', 'alpha blocker', 'tamsulosin', 'alfuzosin', 'doxazosin', 'terazosin', 'dutasteride', 'finasteride', 'tadalafil'], diacerein: ['osteoarthritis', 'osteoarthrosis', 'glucosamine', 'chondroitin'], tiotropium: ['copd', 'chronic obstructive', 'glycopyrron', 'umeclidin', 'aclidinium', 'olodaterol', 'indacaterol', 'vilanterol', 'formoterol', 'salmeterol', 'long-acting muscarinic'] };
 async function watchTerms() { const { data } = await sb.from('watchlist').select('drug_key,label,query'); return (data || []).map((w) => ({ key: w.drug_key, label: w.label, names: w.query.split(/\s+OR\s+/i).map((x) => x.replace(/["()]/g, '').trim().toLowerCase()).filter((x) => x.length > 2), area: AREA[w.drug_key] || [] })); }
 const hasW = (hay, terms) => terms.some((t) => new RegExp('(^|[^a-z0-9])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)').test(hay));
@@ -304,10 +324,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128021036'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128021221'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128021036');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128021221');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
