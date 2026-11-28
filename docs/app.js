@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128105927';
-import { pick } from './export.js?v=20261128105927';
+import { CFG } from './config.js?v=20261128110108';
+import { pick } from './export.js?v=20261128110108';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -251,7 +251,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128105927');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128110108');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -324,7 +324,7 @@ async function saView(m) {
   let body = '';
   if (tab === 'expected') body = '<div class="card"><b>Not public.</b><p class="m">SFDA does not publish which companies plan to apply, or when. What is public: drugs already registered, drugs under registration (applied), and SFDA news. This tab follows the first two and tags each new entry the day the radar first sees it. For the pipeline of expected products, the usual route is regulatory intelligence from the originator companies or the SFDA pre-submission meetings.</p></div>';
   else if (tab === 'news') body = by('news').slice(0, 60).map((x) => `<div class="card"><div class="title">${esc(x.trade)}</div><div class="m">First seen ${ago(x.first_seen)}</div><div class="row"><a class="btn p" href="${esc(x.details_url)}" target="_blank" rel="noopener">Open on SFDA</a><button data-sh="${esc(x.details_url)}|${esc(x.trade)}">Share</button></div></div>`).join('') || '<div class="card m">No SFDA news matches your watchlist drugs or therapy areas.</div>';
-  else { const rows = by(tab).filter(hit).slice(0, 200); body = (rows.length ? `<div class="card" style="overflow:auto"><table class="tb"><tr><th>Trade name</th><th>Scientific name</th><th>Strength</th><th>Form</th><th>${tab === 'approved' ? 'Approval date' : 'Company'}</th><th>First seen</th><th>Matches your watchlist</th></tr>${rows.map((x) => `<tr><td>${esc(x.trade)}</td><td>${esc(x.scientific)}</td><td>${esc(x.strength)}</td><td>${esc(x.form)}</td><td>${esc(tab === 'approved' ? x.item_date : x.company)}</td><td>${ago(x.first_seen)}</td><td>${relTo([x.trade, x.scientific].join(' '), W).map((h) => esc(h.w.label) + (h.how === 'area' ? ' (therapy area)' : ' (drug)')).join(', ') || 'not matched'}</td></tr>`).join('')}</table></div>` : '<div class="card m">No SFDA entries match your watchlist drugs or therapy areas. Use "Show everything SFDA lists" to see all.</div>'); }
+  else { const rows = by(tab).filter(hit).slice(0, 200); body = (rows.length ? `<div class="card" style="overflow:auto"><table class="tb"><tr><th>Trade name</th><th>Scientific name</th><th>Strength</th><th>Form</th>${tab === 'approved' ? '<th>Approval date</th><th>Company</th>' : '<th>Company</th>'}<th>First seen</th><th>Matches your watchlist</th></tr>${rows.map((x) => `<tr><td>${esc(x.trade)}</td><td>${esc(x.scientific)}</td><td>${esc(x.strength)}</td><td>${esc(x.form)}</td>${tab === 'approved' ? `<td>${esc(x.item_date)}</td><td>${x.company ? esc(x.company) : '<span class="m">Not listed by SFDA</span>'}</td>` : `<td>${esc(x.company)}</td>`}<td>${ago(x.first_seen)}</td><td>${relTo([x.trade, x.scientific].join(' '), W).map((h) => esc(h.w.label) + (h.how === 'area' ? ' (therapy area)' : ' (drug)')).join(', ') || 'not matched'}</td></tr>`).join('')}</table></div>` : '<div class="card m">No SFDA entries match your watchlist drugs or therapy areas. Use "Show everything SFDA lists" to see all.</div>'); }
   m.innerHTML = `<div class="top"><h2>Saudi Arabia / SFDA</h2><a class="btn" href="https://sfda.gov.sa/en/drugs-list" target="_blank" rel="noopener">Full SFDA drug list (with prices)</a></div><p class="m">Showing only SFDA items that match your watchlist drugs and their therapy areas (${showAll ? 'all ' + all0.length + ' stored items shown' : all.length + ' of ' + all0.length + ' stored items match'}).</p><div class="row">${tabs.map(([k, l]) => `<button data-t="${k}" ${tab === k ? 'class="p"' : ''}>${l}</button>`).join('')}<button id="saall">${showAll ? 'Show only my watchlist' : 'Show everything SFDA lists'}</button></div>${tab === 'approved' || tab === 'under_registration' ? `<input id="saq" placeholder="Filter by drug, company or form" value="${esc(window._saq || '')}">` : ''}${body}<p class="disc">Source: public SFDA pages (Drug Approvals, Under Studying List, News). Drugs on your watchlist that appear here also create alerts.</p>`;
   m.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { window._sat = b.dataset.t; render(); })); $('saall').onclick = () => { window._saAll = !window._saAll; render(); };
   const f = $('saq'); if (f) f.oninput = () => { window._saq = f.value; clearTimeout(window._sat2); window._sat2 = setTimeout(() => { render().then(() => { const g = $('saq'); g.focus(); g.setSelectionRange(g.value.length, g.value.length); }); }, 300); };
@@ -342,10 +342,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128105927'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128110108'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128105927');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128110108');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
