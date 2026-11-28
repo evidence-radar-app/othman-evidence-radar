@@ -165,7 +165,7 @@ for (const d of drugs.values()) {
   const seen = new Set(); recs = recs.filter((r) => !seen.has(r.uid) && seen.add(r.uid)).map((r) => ({ ...r, drug_key: d.key }));
   if (!recs.length) { await setJob('done', 'Finished. Nothing found for this term.', 0); continue; }
   const DK = d.key; const have = new Set(); for (let i = 0; i < recs.length; i += 100) { const { data: ex } = await sb.from('records').select('uid').eq('drug_key', DK).in('uid', recs.slice(i, i + 100).map((r) => r.uid)); (ex || []).forEach((x) => have.add(x.uid)); }
-  for (const g of recs.filter((r) => r.kind === 'guideline' && have.has(r.uid))) await sb.from('records').update({ kind: 'guideline', study_type: g.study_type, abstract: g.abstract }).eq('uid', g.uid).eq('drug_key', DK);
+  for (const g of recs.filter((r) => r.kind === 'guideline' && have.has(r.uid) && !/^\[Area-verified/.test(r.abstract || ''))) await sb.from('records').update({ kind: 'guideline', study_type: g.study_type, abstract: g.abstract }).eq('uid', g.uid).eq('drug_key', DK);
   const fresh = first ? recs : recs.filter((r) => !have.has(r.uid));
   if (!fresh.length) { await setJob('done', 'Up to date.', recs.length); continue; }
   let ins = [], e2 = null;
