@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128075050';
-import { pick } from './export.js?v=20261128075050';
+import { CFG } from './config.js?v=20261128075335';
+import { pick } from './export.js?v=20261128075335';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -179,7 +179,7 @@ async function render() {
 async function homeView(m) {
   const { data: al } = await sb.from('alerts').select('records(drug_key,rel)').eq('read', false); const unread = {}; (al || []).forEach((a) => { const k = a.records?.rel === 'weak' ? null : a.records?.drug_key; if (k) unread[k] = (unread[k] || 0) + 1; });
   const cards = await Promise.all(wl.map(async (d) => {
-    const [{ count }, { data: last }, { data: jb }] = await Promise.all([sb.from('records').select('id', { count: 'exact', head: true }).neq('rel', 'weak').neq('kind', 'news').eq('drug_key', d.drug_key), sb.from('records').select('title,pub_date,kind').neq('rel', 'weak').eq('drug_key', d.drug_key).order('pub_date', { ascending: false, nullsFirst: false }).limit(1), sb.from('fetch_jobs').select('status,message').eq('drug_key', d.drug_key).maybeSingle()]);
+    const [{ count }, { data: last }, { data: jb }] = await Promise.all([sb.from('records').select('id', { count: 'exact', head: true }).neq('rel', 'weak').neq('kind', 'news').eq('drug_key', d.drug_key), sb.from('records').select('title,pub_date,kind').neq('rel', 'weak').neq('kind', 'news').eq('drug_key', d.drug_key).order('pub_date', { ascending: false, nullsFirst: false }).limit(1), sb.from('fetch_jobs').select('status,message').eq('drug_key', d.drug_key).maybeSingle()]);
     const busy = jb && (jb.status === 'queued' || jb.status === 'running'); const l = last?.[0];
     return `<div class="hc" data-hd="${esc(d.drug_key)}">${unread[d.drug_key] ? `<span class="new">${unread[d.drug_key]} new</span>` : ''}<h3>${d.kind === 'area' ? '◎ ' : ''}${esc(d.label)}</h3><div class="m">${d.kind === 'area' ? 'Therapy area' : 'Drug'}</div><div class="n"><span><b>${count || 0}</b>items</span><span><b>${unread[d.drug_key] || 0}</b>new alerts</span></div><div class="l">${busy ? 'Fetching the full backlog…' : l ? `<span class="m">Latest · ${esc(l.pub_date || '')} · ${esc(l.kind)}</span><br>${esc(l.title.slice(0, 120))}` : 'Nothing stored yet.'}</div></div>`;
   }));
@@ -242,7 +242,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128075050');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128075335');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -333,10 +333,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128075050'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128075335'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128075050');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128075335');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
