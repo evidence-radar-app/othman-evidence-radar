@@ -41,7 +41,7 @@ async function guidelinesEpmc(w) {
     const t = `${r.title} ${r.abstract || ''}`.toLowerCase(); const hit = low.find((x) => t.includes(x));
     const where = hit ? 'title/abstract' : 'full text (Europe PMC full-text index)'; const term = hit || terms[0];
     let sn = ''; if (hit) { const i = t.indexOf(hit); sn = ` Context: …${`${r.title} ${r.abstract || ''}`.slice(Math.max(0, i - 160), i + 240).replace(/\s+/g, ' ').trim()}…`; }
-    out.push({ ...r, kind: 'guideline', study_type: 'Guideline / recommendations', abstract: `[Verified: "${term}" matched in the ${where}.${sn}]\n` + (r.abstract || '') });
+    out.push({ ...r, kind: 'guideline', study_type: r.study_type === 'Guideline' ? 'Guideline (Europe PMC publication type)' : 'Guideline-related publication', abstract: `[Verified: "${term}" matched in the ${where}.${sn}]\n` + (r.abstract || '') });
   };
   cand.forEach(check);
   if (cand.length > 60) { const keep = out.filter((r) => /matched in the title\/abstract/.test(r.abstract.slice(0, 80))); out.length = 0; out.push(...keep); }
