@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128020922';
-import { pick } from './export.js?v=20261128020922';
+import { CFG } from './config.js?v=20261128021036';
+import { pick } from './export.js?v=20261128021036';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -227,14 +227,14 @@ async function digestView(m) {
   const rank = (r) => (r.kind === 'guideline' ? 0 : isSafety(r) ? 1 : r.kind === 'regulatory' ? 2 : r.kind === 'trial' ? 3 : 4);
   for (const [d, l] of lists) {
     const c = (k) => l.filter((r) => r.kind === k).length;
-    html += `<div class="card"><b>${esc(d.label)}</b><p class="m">${l.length} new this week: ${c('study')} published studies · ${c('guideline')} guidelines · ${c('trial')} registered trial updates · ${c('regulatory')} regulatory${l.filter(isSafety).length ? ` (${l.filter(isSafety).length} safety)` : ''}</p></div>`;
+    html += `<div class="card"><b>${esc(d.label)}</b><p class="m">${l.length} new this week: ${c('study')} published studies · ${c('guideline')} guidelines · ${c('trial')} registered trial updates · ${c('regulatory')} regulatory · ${c('news')} news (not evidence)${l.filter(isSafety).length ? ` (${l.filter(isSafety).length} safety)` : ''}</p></div>`;
     const top = l.slice().sort((a, b) => rank(a) - rank(b)).slice(0, 12); top._key = d.drug_key; window._list = (window._list || []).concat(top);
     html += top.map((r) => cardHtml(r, false)).join('') + (l.length > 12 ? `<p class="m">+ ${l.length - 12} more in ${esc(d.label)}.</p>` : '');
   }
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128020922');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128021036');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -247,7 +247,7 @@ async function compareView(m) {
   const picked = window._cmp || wl.slice(0, 2).map((x) => x.drug_key);
   m.innerHTML = `<div class="top"><h2>Compare</h2></div><p class="m">Pick two to four items. Everything below is counted from the sources stored for each item. Nothing here is an unsourced claim.</p><div class="row">${wl.map((d) => `<label class="tag" style="cursor:pointer"><input type="checkbox" data-c="${esc(d.drug_key)}" style="width:auto" ${picked.includes(d.drug_key) ? 'checked' : ''}> ${esc(d.label)}</label>`).join('')}</div><div id="cmpout"><p class="m">Loading…</p></div>`;
   m.querySelectorAll('[data-c]').forEach((c) => (c.onchange = () => { window._cmp = [...m.querySelectorAll('[data-c]')].filter((x) => x.checked).map((x) => x.dataset.c).slice(0, 4); compareView(m); }));
-  const sets = []; for (const k of picked.slice(0, 4)) { let l = []; for (let f = 0; f < 10000; f += 1000) { const { data } = await sb.from('records').select('kind,title,pub_date,study_type,status,url,is_oa,journal').neq('rel', 'weak').eq('drug_key', k).order('pub_date', { ascending: false }).range(f, f + 999); l = l.concat(data || []); if ((data || []).length < 1000) break; } sets.push({ d: wl.find((x) => x.drug_key === k), l }); }
+  const sets = []; for (const k of picked.slice(0, 4)) { let l = []; for (let f = 0; f < 10000; f += 1000) { const { data } = await sb.from('records').select('kind,title,pub_date,study_type,status,url,is_oa,journal').neq('rel', 'weak').neq('kind', 'news').eq('drug_key', k).order('pub_date', { ascending: false }).range(f, f + 999); l = l.concat(data || []); if ((data || []).length < 1000) break; } sets.push({ d: wl.find((x) => x.drug_key === k), l }); }
   if (sets.length < 2) { $('cmpout').innerHTML = '<div class="card m">Select at least two items.</div>'; return; }
   const cnt = (l, f) => l.filter(f).length; const rows = [
     ['Total items stored', (l) => l.length], ['Studies and publications', (l) => cnt(l, (r) => r.kind === 'study')],
@@ -304,10 +304,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128020922'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128021036'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128020922');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128021036');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
