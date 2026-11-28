@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128080449';
-import { pick } from './export.js?v=20261128080449';
+import { CFG } from './config.js?v=20261128080557';
+import { pick } from './export.js?v=20261128080557';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -168,7 +168,7 @@ async function render() {
     m.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { window._g = b.dataset.g; window._lim = 100; render(); }));
     m.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => (window._lim = 100)));
     $('ppt').onclick = () => buildPpt(d, list); $('mp').onclick = () => meetingPack(d, list); $('rf').onclick = () => { delete window._lc[drug]; window._jobdone = {}; startFetch(drug); }; if ($('spq')) wireNotes(m); const sq = $('spq'); if (sq) sq.oninput = () => { const v = sq.value.toLowerCase(); m.querySelectorAll('[data-sp]').forEach((c) => c.classList.toggle('hide', !c.dataset.sp.includes(v))); };
-     $('exp').onclick = () => exportSummary(d, list); $('gl').onclick = () => glance(d, list); if (window._openGlance) { window._openGlance = false; const gb = $('gl'); setTimeout(() => { if (!$('glbox') && view === 'drug' && gb.isConnected) gb.click(); }, 1200); }
+     $('exp').onclick = () => exportSummary(d, list); $('gl').onclick = () => glance(d, list); if (window._openGlance === drug) setTimeout(() => { if (window._openGlance !== drug || view !== 'drug') return; const gb = $('gl'); if (gb && !$('glbox')) { window._openGlance = null; gb.click(); } }, 1200);
     $('rm').onclick = async () => { if (confirm('Remove this from your list?')) { await sb.from('watchlist').delete().eq('drug_key', drug); drug = null; view = 'home'; await loadWl(); render(); } };
     await sb.from('alerts').update({ read: true }).in('record_id', list.map((r) => r.id)).eq('read', false); loadWl();
   } else if (view === 'saved') {
@@ -192,7 +192,7 @@ async function homeView(m) {
     return `<div class="hc" data-hd="${esc(d.drug_key)}">${unread[d.drug_key] ? `<span class="new">${unread[d.drug_key]} new</span>` : ''}<h3>${d.kind === 'area' ? '◎ ' : ''}${esc(d.label)}</h3><div class="m">${d.kind === 'area' ? 'Therapy area' : 'Drug'}</div><div class="n"><span><b>${count || 0}</b>items</span><span><b>${unread[d.drug_key] || 0}</b>new alerts</span></div><div class="l">${busy ? 'Fetching the full backlog…' : l ? `<span class="m">Latest · ${esc(l.pub_date || '')} · ${esc(l.kind)}</span><br>${esc(l.title.slice(0, 120))}` : 'Nothing stored yet.'}</div></div>`;
   }));
   m.innerHTML = `<div class="top"><h2>Home</h2></div><p class="m">${wl.length ? 'Tap a card to open everything stored for it.' : 'You are not following anything yet.'}</p><div class="hg">${cards.join('')}<div class="hc" id="hadd" style="display:flex;align-items:center;justify-content:center;border-style:dashed;color:#2f5fd0;min-height:140px">+ Add drug or therapy area</div></div>`;
-  m.querySelectorAll('[data-hd]').forEach((c) => { const b = document.createElement('button'); b.textContent = 'Evidence at a glance'; b.style.marginTop = '10px'; b.onclick = (e) => { e.stopPropagation(); drug = c.dataset.hd; view = 'drug'; sel.clear(); window._openGlance = true; render(); }; c.appendChild(b); });
+  m.querySelectorAll('[data-hd]').forEach((c) => { const b = document.createElement('button'); b.textContent = 'Evidence at a glance'; b.style.marginTop = '10px'; b.onclick = (e) => { e.stopPropagation(); drug = c.dataset.hd; view = 'drug'; sel.clear(); window._openGlance = c.dataset.hd; render(); }; c.appendChild(b); });
   m.querySelectorAll('[data-hd]').forEach((c) => (c.onclick = () => { drug = c.dataset.hd; view = 'drug'; sel.clear(); render(); }));
   $('hadd').onclick = addDrug;
   if (wl.some((d) => false)) return;
@@ -251,7 +251,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128080449');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128080557');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -342,10 +342,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128080449'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128080557'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128080449');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128080557');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
