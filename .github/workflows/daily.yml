@@ -8,6 +8,9 @@ on:
         description: 'Fetch only this watchlist key'
         required: false
         default: ''
+concurrency:
+  group: erad-fetch
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:

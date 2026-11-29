@@ -169,8 +169,21 @@ for (const d of drugs.values()) {
   const fresh = first ? recs : recs.filter((r) => !have.has(r.uid));
   if (!fresh.length) { await setJob('done', 'Up to date.', recs.length); continue; }
   let ins = [], e2 = null;
-  for (let i = 0; i < fresh.length; i += 150) { let r = await sb.from('records').upsert(fresh.slice(i, i + 150), { onConflict: 'drug_key,uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key,rel'); if (r.error) r = await sb.from('records').upsert(fresh.slice(i, i + 150), { onConflict: 'drug_key,uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key,rel'); if (r.error) { e2 = r.error; break; } ins = ins.concat(r.data); await setJob('running', `Stored ${ins.length} of ${fresh.length}…`, ins.length); }
-  if (e2) { log.push('insert error ' + e2.message); await setJob('error', 'Storing failed: ' + e2.message, ins.length); continue; }
+  const BATCH = 60;
+  for (let i = 0; i < fresh.length; i += BATCH) {
+    const chunk = fresh.slice(i, i + BATCH); let r = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      r = await sb.from('records').upsert(chunk, { onConflict: 'drug_key,uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key,rel');
+      if (!r.error) break;
+      log.push(`insert retry ${attempt + 1}: ${r.error.message}`);
+      await new Promise((ok) => setTimeout(ok, 1500 * (attempt + 1)));
+    }
+    if (r.error) { e2 = r.error; break; }
+    ins = ins.concat(r.data);
+    await setJob('running', `Stored ${ins.length} of ${fresh.length}…`, ins.length);
+    await new Promise((ok) => setTimeout(ok, 120));
+  }
+  if (e2) { log.push('insert error ' + e2.message); await setJob('error', `Stored ${ins.length} of ${fresh.length}, then the database was too busy. Press Refresh to try again; the next daily check also retries.`, ins.length); continue; }
   ins = ins.filter((r) => r.rel !== 'weak');
   log.push(`${d.key}: ${ins.length} new (first run: ${first})`);
   if (first || process.env.NO_ALERTS) { await setJob('done', `Done. ${ins.length} items stored (full backlog). Alerts start from now.`, ins.length); continue; } // backfill, no alerts
