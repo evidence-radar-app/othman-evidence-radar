@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261129212016';
-import { pick } from './export.js?v=20261129212016';
+import { CFG } from './config.js?v=20261129212254';
+import { pick } from './export.js?v=20261129212254';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129212016');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129212254');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -295,6 +295,17 @@ async function fdaApproval(d) {
     return firsts[0];
   } catch (e) { return null; }
 }
+async function fdaClass(d) {
+  const out = {};
+  for (const [k, field] of [['epc', 'openfda.pharm_class_epc'], ['moa', 'openfda.pharm_class_moa']]) {
+    try {
+      const j = await _j(`https://api.fda.gov/drug/label.json?search=openfda.generic_name:%22${encodeURIComponent(d)}%22+AND+_exists_:${field}&limit=5`);
+      const r = (j.results || [])[0]; const v = r && r.openfda && r.openfda[field.split('.')[1]];
+      if (v && [].concat(v).length) out[k] = String([].concat(v)[0]);
+    } catch (e) { /* leave unset */ }
+  }
+  return out;
+}
 async function fdaLabel(d) {
   const want = String(d).toLowerCase().trim();
   const gen = (r) => String((r.openfda && r.openfda.generic_name && [].concat(r.openfda.generic_name)[0]) || '').toLowerCase().trim();
@@ -315,16 +326,17 @@ async function fdaLabel(d) {
 }
 async function drugFacts(d) {
   const base = _ta(d);
-  const [tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf, guide, fdaapp, sfdaapp] = await Promise.all([
+  const [tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf, guide, fdaapp, fdacls, sfdaapp] = await Promise.all([
     _epmc(base), _epmc(`${base} AND ${_PT.rct}`), _epmc(`${base} AND ${_PT.meta}`), _epmc(`${base} AND ${_PT.sr}`), _epmc(`${base} AND ${_PT.gl}`),
     _ct(`query.intr=${encodeURIComponent(d)}&pageSize=1`), _ct(`query.intr=${encodeURIComponent(d)}&filter.overallStatus=RECRUITING&pageSize=1`), _ct(`query.intr=${encodeURIComponent(d)}&filter.advanced=${encodeURIComponent('AREA[Phase]PHASE3')}&pageSize=1`),
     fdaLabel(d),
     sb.from('sfda_items').select('list,trade,scientific,company,strength,form').or(`scientific.ilike.%${d}%,trade.ilike.%${d}%`).limit(50).then((r) => r.data || []).catch(() => null),
     sb.from('records').select('title,pub_date,journal,url,study_type').eq('drug_key', String(d).toLowerCase().replace(/[^a-z0-9]+/g, '-')).eq('kind', 'guideline').order('pub_date', { ascending: false, nullsFirst: false }).limit(3).then((r) => r.data || []).catch(() => null),
     fdaApproval(d),
+    fdaClass(d),
     sb.from('sfda_items').select('trade,scientific,item_date,list').eq('list', 'approved').or(`scientific.ilike.%${d}%,trade.ilike.%${d}%`).order('item_date', { ascending: true }).limit(3).then((r) => r.data || []).catch(() => null),
   ]);
-  return { d, tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf, guide, fdaapp, sfdaapp };
+  return { d, tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf, guide, fdaapp, fdacls, sfdaapp };
 }
 async function pairFacts(a, b) {
   const both = `${_ta(a)} AND ${_ta(b)}`; const typed = `${both} AND (${_PT.rct} OR ${_PT.meta} OR ${_PT.sr})`;
@@ -392,34 +404,43 @@ async function runCompare(m, drugs) {
     } }
     return '';
   };
-  const cls = (lab, k) => { const o = (lab && lab.openfda) || {}; const v = o[k]; return v && [].concat(v).length ? [].concat(v)[0] : ''; };
+  const cls = (f, k) => { const c = f.fdacls || {}; return c[k] || ''; };
+  const AE = /(nausea|vomiting|diarr|headache|hypoglyc|infection|genital|mycotic|urinary tract|ketoacidosis|pancreatitis|injection site|constipation|abdominal pain|nasopharyng|arthralg|back pain|influenza)/i;
+  const AEBAD = /mean age|were older|baseline|randomi[sz]ed|placebo-controlled|study population|demographic/i;
+  const ae = (f) => {
+    const v = f.fda && f.fda.adverse_reactions; if (!v || ![].concat(v).length) return '';
+    const list = sents(strip([].concat(v)[0])).filter((x) => x.length > 25 && !/described (below|elsewhere)|^the following|are described/i.test(x) && !AEBAD.test(x));
+    const hit = list.find((x) => AE.test(x) && x.length < 400);
+    return hit ? cut(hit, 220) : 'see the adverse reactions section of the label';
+  };
   const glLine = (f) => (f.guide === null ? 'could not be read' : f.guide.length ? f.guide.map((g) => g.url ? li(g.url, esc(g.title || 'guideline')) : esc(g.title || 'guideline')).join('; ') : 'none stored');
   const prod = (f) => { const lab = f.fda; if (!lab) return ''; const b = lab.openfda && lab.openfda.brand_name ? [...new Set([].concat(lab.openfda.brand_name))] : []; const g = lab.openfda && lab.openfda.generic_name ? [].concat(lab.openfda.generic_name)[0] : ''; return (b.length ? b.slice(0, 2).join(', ') : (g || 'name not stated')) + (b.length ? ' (' + (g || '') + ')' : ''); };
   const emaLine = (f) => 'not verified here ' + li('https://www.ema.europa.eu/en/medicines?search_api_fulltext=' + encodeURIComponent(f.d), 'search EMA');
   const sfdaLine = (f) => { const sf = f.sfdaapp; return sf === null ? 'could not be read' : (sf && sf.length ? 'listed ' + esc(sf[0].item_date || 'date not stated') + ' (' + esc([...new Set(sf.map((x) => x.trade || x.scientific))].slice(0, 2).join(', ')) + ') ' + li('https://sfda.gov.sa/en/drugs-list', 'SFDA list') : 'no registration stored in this app for this name'); };
   const rows = [
     ['Label record read', (f) => prod(f)],
-    ['Class', (f) => cls(f.fda, 'pharm_class_epc')],
-    ['Mechanism', (f) => cls(f.fda, 'pharm_class_moa')],
+    ['Class', (f) => cls(f, 'epc')],
+    ['Mechanism', (f) => cls(f, 'moa')],
     ['Approved indication', (f) => sec(f.fda, ['indications_and_usage'], 260)],
-    ['Dose and route', (f) => pick(f.fda, ['dosage_and_administration'], /\d+\s*(mg|mcg|g|units|ml)\b/i, 220)],
+    ['Dose and route', (f) => cell(pick(f.fda, ['dosage_and_administration'], /\d+\s*(mg|mcg|g|units|ml)\b/i, 220)).replace(/^\(\s*\d+(\.\d+)?\s*\)\s*/, '').replace(/^[•\-]\s*/, '')],
     ['Key contraindications', (f) => sec(f.fda, ['contraindications'], 220)],
     ['Key warnings', (f) => (f.fda && f.fda.boxed_warning ? 'Boxed warning: ' + tidy([].concat(f.fda.boxed_warning)[0], 200) : pick(f.fda, ['warnings_and_cautions', 'warnings'], /:/, 220))],
-    ['Common adverse effects', (f) => pick(f.fda, ['adverse_reactions'], /%|common|most/i, 220)],
-    ['Approved when (FDA)', (f) => (f.fdaapp ? 'first approved ' + ymd(f.fdaapp.date) + ' (' + f.fdaapp.app + ') ' + li('https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=overview.process&ApplNo=' + encodeURIComponent(String(f.fdaapp.app).replace(/[^0-9]/g, '')), 'open') : 'none found in Drugs@FDA for this name')],
-    ['Approved when (EMA)', (f) => emaLine(f)],
-    ['Approved when (Saudi SFDA)', (f) => sfdaLine(f)],
-    ['Position in guidelines (stored here)', (f) => glLine(f)]
+    ['Common adverse effects', (f) => ae(f)],
+    ['Approved when (FDA)', true, (f) => (f.fdaapp ? 'first approved ' + ymd(f.fdaapp.date) + ' (' + f.fdaapp.app + ') ' + li('https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=overview.process&ApplNo=' + encodeURIComponent(String(f.fdaapp.app).replace(/[^0-9]/g, '')), 'open') : 'none found in Drugs@FDA for this name')],
+    ['Approved when (EMA)', true, (f) => emaLine(f)],
+    ['Approved when (Saudi SFDA)', true, (f) => sfdaLine(f)],
+    ['Position in guidelines (stored here)', true, (f) => glLine(f)]
   ];
   const PLACE = /^(none stored|none found.*|no registration stored.*|not verified here.*|could not be read|not stated.*)$/i;
-  const side = rows.map(([label, get]) => {
-    const vals = facts.map((f) => cell(get(f)));
-    const norm = vals.map((v) => v.toLowerCase().replace(/<[^>]*>/g, '').replace(/[^a-z0-9]+/g, ' ').trim());
+  const side = rows.map(([label, flag, get]) => {
+    const isHtml = flag === true; const fn = isHtml ? get : flag;
+    const vals = facts.map((f) => (isHtml ? String(fn(f) || '') : esc(cell(fn(f)))));
+    const norm = vals.map((v) => String(v).toLowerCase().replace(/<[^>]*>/g, '').replace(/[^a-z0-9]+/g, ' ').trim());
     const real = norm.filter((v) => v && !PLACE.test(v));
     const differs = real.length > 1 && new Set(real).size > 1;
     return `<div style="border-top:1px solid #eef0f5;padding:8px 0">
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:2px"><b>${esc(label)}</b>${differs ? '<span style="font-size:11px;background:#e8f0ff;color:#1d4ed8;border-radius:9px;padding:1px 7px">differs</span>' : (real.length > 1 ? '<span style="font-size:11px;background:#f1f3f7;color:#555;border-radius:9px;padding:1px 7px">same</span>' : '')}</div>
-      ${facts.map((f, i) => `<div style="display:flex;gap:8px"><span class="m" style="min-width:104px;flex:0 0 auto">${esc(f.d)}</span><span style="flex:1">${vals[i] ? (PLACE.test(norm[i]) ? '<span class="m">' + esc(vals[i]) + '</span>' : vals[i]) : '<span class="m">not stated on the label record found</span>'}</span></div>`).join('')}
+      ${facts.map((f, i) => `<div style="display:flex;gap:8px"><span class="m" style="min-width:104px;flex:0 0 auto">${esc(f.d)}</span><span style="flex:1">${vals[i] ? (PLACE.test(norm[i]) ? '<span class="m">' + (isHtml ? vals[i] : esc(vals[i])) + '</span>' : vals[i]) : '<span class="m">not stated on the label record found</span>'}</span></div>`).join('')}
     </div>`;
   }).join('');
   const h2h = pf.map((p) => {
@@ -534,10 +555,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129212016'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129212254'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129212016');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129212254');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
@@ -575,4 +596,4 @@ async function adminView(m) {
 }
 sb.auth.onAuthStateChange((e) => { if (e === 'SIGNED_OUT') show('auth'); });
 boot().catch(() => { try { show('auth'); } catch (e) { /* nothing else to show */ } });
-setTimeout(() => { if (!String(document.body.innerText || '').trim()) { try { show('auth'); } catch (e) { /* ignore */ } } }, 8000);
+setTimeout(() => { if (!String(document.body.innerText || '').trim()) { try { $('main').innerHTML = '<div class="card m">Loading...</div>'; show('main'); } catch (e) { /* ignore */ } } }, 4000);
