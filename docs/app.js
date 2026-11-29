@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261129211410';
-import { pick } from './export.js?v=20261129211410';
+import { CFG } from './config.js?v=20261129211527';
+import { pick } from './export.js?v=20261129211527';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129211410');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129211527');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -327,8 +327,22 @@ async function drugFacts(d) {
 }
 async function pairFacts(a, b) {
   const both = `${_ta(a)} AND ${_ta(b)}`; const typed = `${both} AND (${_PT.rct} OR ${_PT.meta} OR ${_PT.sr})`;
-  const [e, c] = await Promise.all([_epmc(typed, 8), _ct(`query.intr=${encodeURIComponent('"' + a + '" AND "' + b + '"')}&pageSize=8`)]);
-  return { a, b, typed, e, c };
+  const [e, c, v] = await Promise.all([_epmc(typed, 8), _ct(`query.intr=${encodeURIComponent('"' + a + '" AND "' + b + '"')}&pageSize=8`),
+    _j(`https://clinicaltrials.gov/api/v2/studies?query.intr=${encodeURIComponent(a)}&query.term=${encodeURIComponent(b)}&pageSize=12&fields=NCTId,BriefTitle,Phase,EnrollmentCount,Condition,ArmGroupInterventionName,PrimaryOutcomeMeasure,HasResults,StudyType`).catch(() => null)]);
+  return { a, b, typed, e, c, v };
+}
+// A study counts as a verified direct comparison only when both drug names appear among its own arm interventions.
+function directComparisons(p) {
+  const a = String(p.a).toLowerCase().trim(), b = String(p.b).toLowerCase().trim();
+  const studies = (p.v && p.v.studies) || [];
+  const word = (hay, w) => new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)').test(hay);
+  return studies.filter((st) => {
+    const ps = st.protocolSection || {};
+    const type = String((ps.designModule && ps.designModule.studyType) || '');
+    if (type && !/interventional/i.test(type)) return false;
+    const arms = ((ps.armsInterventionsModule && ps.armsInterventionsModule.armGroups) || []).map((g) => ((g.interventionNames || []).join(' '))).join(' ').toLowerCase();
+    return word(arms, a) && word(arms, b);
+  });
 }
 async function runCompare(m, drugs) {
   const o = $('cmpout');
@@ -385,17 +399,83 @@ async function runCompare(m, drugs) {
     const eL = eh && eh.length ? '<ul style="margin:6px 0 6px 18px;padding:0">' + eh.map((r) => `<li>${li(r.pmid ? 'https://europepmc.org/article/MED/' + r.pmid : 'https://europepmc.org/search?query=' + encodeURIComponent(r.title), esc((() => { const t = document.createElement('textarea'); t.innerHTML = String(r.title || 'untitled'); return t.value.replace(/<[^>]+>/g, ''); })()))} <span class="m">(${esc(r.pubYear || '')}${r.journalTitle ? ', ' + esc(r.journalTitle) : ''}${r.pubTypeList && r.pubTypeList.pubType ? ', ' + esc([].concat(r.pubTypeList.pubType).filter((x) => /Randomized|Meta|Systematic/.test(x)).join('/')) : ''})</span></li>`).join('') + '</ul>' : '<div class="m">None found.</div>';
     const cL = cs && cs.length ? '<ul style="margin:6px 0 6px 18px;padding:0">' + cs.map((s) => { const p0 = s.protocolSection; const id = p0.identificationModule; return `<li>${li('https://clinicaltrials.gov/study/' + id.nctId, esc(id.briefTitle || id.nctId))} <span class="m">(${esc(id.nctId)}, ${esc(p0.statusModule?.overallStatus || '')})</span></li>`; }).join('') + '</ul>' : '<div class="m">None found.</div>';
     return `<div class="card"><h3 style="margin:0 0 6px">${esc(p.a)} and ${esc(p.b)}</h3>
+      <div class="m">Studies that mention both drugs. <b>Not checked as direct comparisons</b>, so do not present these as head-to-head evidence.</div>
       <div><b>${fmt(ec)}</b> randomised trials, meta-analyses or systematic reviews mention both drugs in title or abstract (Europe PMC) ${li(_epmcUrl(p.typed), 'open all')}</div>${eL}
       <div><b>${fmt(cc)}</b> registered trials list both drugs as interventions (ClinicalTrials.gov)</div>${cL}</div>`;
   }).join('');
-  o.innerHTML = `<div class="card m" style="background:#fff8e6"><b>Read this first.</b> The counts below are research activity. A drug with more studies is not a better drug. The head-to-head section lists studies that mention both drugs in the title or abstract. I have not checked that each one is a direct comparison, so open it and read it before you quote it.</div>
+  const direct = pf.map((p) => {
+    const hits = directComparisons(p);
+    const body = hits.length ? hits.map((st) => {
+      const ps = st.protocolSection || {}; const id = ps.identificationModule || {}; const dm = ps.designModule || {};
+      const phase = (dm.phases || []).map((x) => String(x).replace(/^PHASE/i, 'Phase ')).join(', ') || 'phase not stated';
+      const enr = dm.enrollmentInfo && dm.enrollmentInfo.count ? 'N=' + Number(dm.enrollmentInfo.count).toLocaleString('en') : 'size not stated';
+      const cond = (ps.conditionsModule && ps.conditionsModule.conditions || []).slice(0, 3).join(', ');
+      const po = ((ps.outcomesModule && ps.outcomesModule.primaryOutcomes) || [])[0];
+      const arms = [...new Set(((ps.armsInterventionsModule && ps.armsInterventionsModule.armGroups) || []).map((g) => ((g.interventionNames || []).join(' '))).filter(Boolean))].join(' | ');
+      return `<li style="margin-bottom:8px">${li('https://clinicaltrials.gov/study/' + id.nctId, esc(id.briefTitle || id.nctId))} <span class="m">(${esc(id.nctId)})</span>
+        <div class="m">Design: ${esc(phase)}, ${esc(String((dm.studyType || 'interventional')).toLowerCase())}, ${esc(enr)}${cond ? ', ' + esc(cond) : ''}</div>
+        <div class="m">Arms as registered: ${esc(arms)}</div>
+        <div class="m">Primary endpoint: ${po && po.measure ? esc(String(po.measure).replace(/\s+/g, ' ').slice(0, 240)) : 'not stated in the registry record'}</div>
+        <div class="m">Result: ${st.hasResults ? li('https://clinicaltrials.gov/study/' + id.nctId + '?tab=results', 'results posted on ClinicalTrials.gov') + ' - the values are not summarised here, open the results table.' : 'no results posted on ClinicalTrials.gov; no result claim is made here.'}</div>
+      </li>`;
+    }).join('') : '<div class="m">None verified. No registered trial was found with both drugs listed as its own study arms.</div>';
+    return `<div class="card"><h3 style="margin:0 0 6px">${esc(p.a)} and ${esc(p.b)}</h3>
+      <div class="m">Counted as a direct comparison only when both drugs appear among the trial's own arm interventions in the registry record.</div><ul style="margin:8px 0 0 18px;padding:0">${body}</ul></div>`;
+  }).join('');
+  const cell = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  const ymd = (x) => { const t = String(x || ''); return t.length === 8 ? t.slice(0, 4) + '-' + t.slice(4, 6) + '-' + t.slice(6, 8) : t; };
+  const tidy = (v, max) => {
+    let t = cell(v).replace(/^\(?\d+(\.\d+)?\)?\s*/, '').replace(/^(BOXED WARNING|CONTRAINDICATIONS|ADVERSE REACTIONS|DOSAGE AND ADMINISTRATION|WARNINGS AND CAUTIONS|WARNING)\s*[:.]?\s*/i, '');
+    if (t.length > max) { const cut = t.slice(0, max); const dot = cut.lastIndexOf('. '); t = dot > max * 0.5 ? cut.slice(0, dot + 1) : cut + '...'; }
+    return t;
+  };
+  const sec = (lab, keys, max) => { for (const k of keys) { const v = lab && lab[k]; if (v && [].concat(v).length) return tidy([].concat(v)[0], max); } return ''; };
+  const cls = (lab, k) => { const o = (lab && lab.openfda) || {}; const v = o[k]; return v && [].concat(v).length ? [].concat(v)[0] : ''; };
+  const glLine = (f) => (f.guide === null ? 'could not be read' : f.guide.length ? f.guide.map((g) => g.url ? li(g.url, esc(g.title || 'guideline')) : esc(g.title || 'guideline')).join('; ') : 'none stored');
+  const rows = [
+    ['Class', (f) => cls(f.fda, 'pharm_class_epc')],
+    ['Mechanism', (f) => cls(f.fda, 'pharm_class_moa')],
+    ['Approved indication', (f) => sec(f.fda, ['indications_and_usage'], 260)],
+    ['Dose and route', (f) => sec(f.fda, ['dosage_and_administration'], 220)],
+    ['Key contraindications', (f) => sec(f.fda, ['contraindications'], 220)],
+    ['Key warnings', (f) => (f.fda && f.fda.boxed_warning ? 'Boxed warning: ' + tidy([].concat(f.fda.boxed_warning)[0], 220) : sec(f.fda, ['warnings_and_cautions'], 220))],
+    ['Common adverse effects', (f) => sec(f.fda, ['adverse_reactions'], 220)],
+    ['FDA approval', (f) => (f.fdaapp ? ymd(f.fdaapp.date) + ' (' + f.fdaapp.app + ')' : 'none found in Drugs@FDA for this name')],
+    ['Guidelines stored here', (f) => glLine(f)]
+  ];
+  const side = rows.map(([label, get]) => {
+    const vals = facts.map((f) => cell(get(f)));
+    const norm = vals.map((v) => v.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+    const filled = norm.filter(Boolean);
+    const differs = filled.length > 1 && new Set(filled).size > 1;
+    const missing = vals.every((v) => !v);
+    return `<div style="border-top:1px solid #eef0f5;padding:8px 0">
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:2px"><b>${esc(label)}</b>${differs ? '<span style="font-size:11px;background:#e8f0ff;color:#1d4ed8;border-radius:9px;padding:1px 7px">differs</span>' : (filled.length ? '<span style="font-size:11px;background:#f1f3f7;color:#555;border-radius:9px;padding:1px 7px">same</span>' : '')}</div>
+      ${missing ? '<div class="m">Not stated on the label record found for these drugs.</div>' : facts.map((f, i) => `<div style="display:flex;gap:8px"><span class="m" style="min-width:104px;flex:0 0 auto">${esc(f.d)}</span><span style="flex:1">${vals[i] ? esc(vals[i]) : '<span class="m">not stated on the label record found</span>'}</span></div>`).join('')}
+    </div>`;
+  }).join('');
+  o.innerHTML = `<div class="card m" style="background:#fff8e6"><b>Read this first.</b> Rows marked <b>differs</b> are places where the drugs are not the same on the cited source; a difference is not a ranking. Nothing here says one drug is better than another. Study counts further down are research activity, not quality of evidence.</div>
+    <h3 style="margin:14px 0 6px">Side by side</h3>
+    <p class="m">Read from the FDA label record for each drug (openFDA, api.fda.gov) and from Drugs@FDA approval data, plus the guidelines stored in this app. Label text is cut short where marked; open the label for the full wording. Where a label record was not found, the row says so.</p>
+    <div class="card">${side}
+      <div class="m" style="margin-top:6px">Label records: ${facts.map((f) => (f.fda ? esc(f.d) + ' ' + li('https://api.fda.gov/drug/label.json?search=' + encodeURIComponent('set_id:"' + String(f.fda.set_id || f.fda.id || '') + '"'), 'open') : esc(f.d) + ' none found')).join(' · ')}</div>
+    </div>
     <h3 style="margin:14px 0 6px">Positioning</h3>
     <p class="m">Three rows per drug: the approved indication, where the guidelines stored in this app place it, and when it was approved. Each row names its source. Where a source is missing it says so instead of guessing. Nothing here says one drug is better than another.</p>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;align-items:start">${facts.map(posCard).join('')}</div>
     <h3 style="margin:16px 0 6px">Research activity</h3>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;align-items:start">${facts.map(card).join('')}</div>
-    <h3 style="margin:16px 0 6px">Head-to-head and direct-comparison evidence</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start">${h2h}</div>
-    <p class="m">Sources: Europe PMC (europepmc.org), ClinicalTrials.gov API v2, openFDA drug label API (api.fda.gov), SFDA lists collected by this app. Looked up ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC.</p>`;
+    <h3 style="margin:16px 0 6px">Head-to-head trials (verified direct comparisons)</h3>
+    <p class="m">A trial appears here only when the registry record lists both compared drugs as its own study arms. Design, population and primary endpoint are read from the registry record; results are not interpreted here.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start">${direct}</div>
+    <h3 style="margin:16px 0 6px">Off-label use</h3>
+    <div class="card"><div class="m" style="background:#fff4f4;border:1px solid #f3c9c9;border-radius:8px;padding:8px;margin-bottom:8px"><b>Off-label, not approved, for medical information only.</b> Off-label means a use the approved product label does not cover. It is not a recommendation, and this app shows it only when it can cite the guideline or published study that states it.</div>
+      ${facts.map((f) => `<div style="margin:4px 0"><b>${esc(f.d)}</b>: <span class="m">none verified in this app. No stored guideline or study record states an off-label use for this drug, and this app does not infer one from a study title. Check the current label and local guidance before any off-label use.</span></div>`).join('')}
+    </div>
+    <h3 style="margin:16px 0 6px">Studies that mention both drugs (not head-to-head)</h3>
+    <p class="m">Kept for completeness and clearly labelled: these mention both drugs but were not checked as direct comparisons. Do not quote them as head-to-head evidence.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start">${h2h}</div>
+    <p class="m">Sources: Europe PMC (europepmc.org), ClinicalTrials.gov API v2, openFDA drug label API (api.fda.gov), Drugs@FDA approval data (api.fda.gov/drug/drugsfda), SFDA lists collected by this app. Looked up ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC.</p>`;
 }
 const ago = (d) => (d ? new Date(d).toISOString().slice(0, 10) : 'never');
 
@@ -461,10 +541,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129211410'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129211527'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129211410');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129211527');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
