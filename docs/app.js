@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261129210129';
-import { pick } from './export.js?v=20261129210129';
+import { CFG } from './config.js?v=20261129210418';
+import { pick } from './export.js?v=20261129210418';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129210129');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129210418');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -278,12 +278,29 @@ const _epmc = (q, n = 1) => _j(`https://www.ebi.ac.uk/europepmc/webservices/rest
 const _epmcUrl = (q) => `https://europepmc.org/search?query=${encodeURIComponent(q)}`;
 const _ct = (qs) => _j(`https://clinicaltrials.gov/api/v2/studies?${qs}&countTotal=true&fields=NCTId,BriefTitle,OverallStatus,Phase`).catch(() => null);
 const _PT = { rct: 'PUB_TYPE:"Randomized Controlled Trial"', meta: 'PUB_TYPE:"Meta-Analysis"', sr: 'PUB_TYPE:"Systematic Review"', gl: 'PUB_TYPE:"Practice Guideline"' };
+async function fdaLabel(d) {
+  const want = String(d).toLowerCase().trim();
+  const gen = (r) => String((r.openfda && r.openfda.generic_name && [].concat(r.openfda.generic_name)[0]) || '').toLowerCase().trim();
+  const brandOf = (r) => String((r.openfda && r.openfda.brand_name && [].concat(r.openfda.brand_name)[0]) || '').toLowerCase().trim();
+  const len = (r) => String((r.indications_and_usage && r.indications_and_usage[0]) || '').length;
+  const pick = (arr) => {
+    if (!arr || !arr.length) return null;
+    const exact = arr.filter((r) => gen(r) === want); const near = arr.filter((r) => gen(r).startsWith(want));
+    const pool = exact.length ? exact : (near.length ? near : arr);
+    const branded = pool.filter((r) => brandOf(r) && brandOf(r) !== want);
+    return (branded.length ? branded : pool).slice().sort((a, b) => len(b) - len(a))[0];
+  };
+  for (const f of ['openfda.generic_name', 'openfda.brand_name']) {
+    try { const j = await _j(`https://api.fda.gov/drug/label.json?search=${f}:%22${encodeURIComponent(d)}%22&limit=20`); const r = pick(j.results); if (r) return r; } catch (e) { /* try next field */ }
+  }
+  return null;
+}
 async function drugFacts(d) {
   const base = _ta(d);
   const [tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf] = await Promise.all([
     _epmc(base), _epmc(`${base} AND ${_PT.rct}`), _epmc(`${base} AND ${_PT.meta}`), _epmc(`${base} AND ${_PT.sr}`), _epmc(`${base} AND ${_PT.gl}`),
     _ct(`query.intr=${encodeURIComponent(d)}&pageSize=1`), _ct(`query.intr=${encodeURIComponent(d)}&filter.overallStatus=RECRUITING&pageSize=1`), _ct(`query.intr=${encodeURIComponent(d)}&filter.advanced=${encodeURIComponent('AREA[Phase]PHASE3')}&pageSize=1`),
-    (async () => { for (const f of ['openfda.generic_name', 'openfda.brand_name']) { try { const j = await _j(`https://api.fda.gov/drug/label.json?search=${f}:%22${encodeURIComponent(d)}%22&limit=1`); if (j.results && j.results[0]) return j.results[0]; } catch (e) { /* try next */ } } return null; })(),
+    fdaLabel(d),
     sb.from('sfda_items').select('list,trade,scientific,company,strength,form').or(`scientific.ilike.%${d}%,trade.ilike.%${d}%`).limit(50).then((r) => r.data || []).catch(() => null),
   ]);
   return { d, tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf };
@@ -304,6 +321,8 @@ async function runCompare(m, drugs) {
   const card = (f) => {
     const d = f.d, base = _ta(d); const lab = f.fda;
     const row = (k, v) => `<div style="display:flex;justify-content:space-between;gap:10px;border-top:1px solid #eef0f5;padding:5px 0"><span class="m">${k}</span><b style="text-align:right">${v}</b></div>`;
+    const genName = lab && lab.openfda && lab.openfda.generic_name ? String([].concat(lab.openfda.generic_name)[0]) : '';
+    const combo = !!genName && / and | \+ /i.test(genName) && genName.toLowerCase().trim() !== String(f.d).toLowerCase().trim();
     const ind = lab && lab.indications_and_usage ? String(lab.indications_and_usage[0]).replace(/^\s*(1\s*)?INDICATIONS?\s*(AND|&)\s*USAGE\s*/i, '').slice(0, 320) : '';
     const brands = lab && lab.openfda && lab.openfda.brand_name ? [...new Set(lab.openfda.brand_name)].slice(0, 4).join(', ') : '';
     const mfr = lab && lab.openfda && lab.openfda.manufacturer_name ? lab.openfda.manufacturer_name[0] : '';
@@ -314,7 +333,7 @@ async function runCompare(m, drugs) {
       <div class="m" style="margin-top:8px"><b>Registered trials</b> (ClinicalTrials.gov, drug as intervention) ${li('https://clinicaltrials.gov/search?intr=' + encodeURIComponent(d), 'open')}</div>
       ${row('Trials', fmt(n(f.ctAll, 'totalCount')))}${row('Recruiting now', fmt(n(f.ctRec, 'totalCount')))}${row('Phase 3', fmt(n(f.ctP3, 'totalCount')))}
       <div class="m" style="margin-top:8px"><b>US FDA label</b> (openFDA)</div>
-      ${lab ? `${row('Brand names', esc(brands || 'not stated'))}${row('Manufacturer', esc(mfr || 'not stated'))}${row('Boxed warning on label', lab.boxed_warning ? 'yes' : 'none listed')}${ind ? `<div class="m" style="margin-top:4px">Indication (label text): ${esc(ind)}${ind.length >= 320 ? '...' : ''}</div>` : ''}` : '<div class="m">No FDA label found under this name.</div>'}
+      ${lab ? `${row('Label product', esc(genName || 'not stated') + (combo ? ' (combination product, not the single drug)' : ''))}${row('Brand names', esc(brands || 'not stated'))}${row('Manufacturer on this label record', esc(mfr || 'not stated'))}${row('Boxed warning on label', lab.boxed_warning ? 'yes' : 'none listed')}${ind ? `<div class="m" style="margin-top:4px">Indication (label text): ${esc(ind)}${ind.length >= 320 ? '...' : ''}</div>` : ''}<div class="m">One FDA label record for this name; brand, manufacturer and indication are read from that record. FDA label records also include repackagers, so the manufacturer is not always the originator.</div>` : '<div class="m">No FDA label found under this name.</div>'}
       <div class="m" style="margin-top:8px"><b>Saudi SFDA</b> (lists stored in this app)</div><div class="m">${sfLine}</div>
       <div class="m" style="margin-top:8px"><b>EMA</b>: not queried here. ${li('https://www.ema.europa.eu/en/search?search_api_fulltext=' + encodeURIComponent(d), 'Search EMA for ' + esc(d))}</div></div>`;
   };
@@ -395,10 +414,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129210129'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129210418'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129210129');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129210418');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
