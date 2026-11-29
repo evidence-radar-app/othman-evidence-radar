@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261128113655';
-import { pick } from './export.js?v=20261128113655';
+import { CFG } from './config.js?v=20261129204742';
+import { pick } from './export.js?v=20261129204742';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -21,7 +21,8 @@ $('go').onclick = async () => {
   if (!r.data.session) { $('am').className = 'msg ok'; $('am').textContent = 'Account created. Check your email to confirm, then sign in.'; return; }
   boot();
 };
-const out = async () => { await sb.auth.signOut(); me = null; show('auth'); };
+const resetState = () => { me = null; view = 'home'; drug = null; sel.clear(); window._sr = null; window._s = null; window._f = 'all'; const mm = $('main'); if (mm) mm.innerHTML = ''; const pw = $('pw'); if (pw) pw.value = ''; };
+const out = async () => { try { await sb.auth.signOut(); } catch (e) { /* sign out locally anyway */ } resetState(); show('auth'); };
 $('wo').onclick = out; $('so').onclick = out; $('wr').onclick = () => boot();
 const goHome = () => { view = 'home'; drug = null; window._f = 'all'; render(); }; $('brand').onclick = goHome; $('mbrand').onclick = goHome; $('mhome').onclick = goHome;
 document.querySelectorAll('.nav[data-v]').forEach((n) => (n.onclick = () => { view = n.dataset.v; drug = null; render(); }));
@@ -31,6 +32,7 @@ async function boot() {
   if (!session) { show('auth'); return; }
   let p = null; for (let t = 0; t < 4 && !p; t++) { const r = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle(); p = r.data; if (!p) await new Promise((ok) => setTimeout(ok, 1200)); }
   me = p;
+  view = 'home'; drug = null;
   if (!p) { show('wait'); $('wt').textContent = 'Setting up your profile. Press Check again in a moment.'; return; }
   if (p.status !== 'approved') { show('wait'); $('wt').textContent = p.status === 'pending' ? 'Your account was created. The admin must approve it before you get access.' : `Your account status is: ${p.status}. Contact the admin.`; return; }
   show('app'); $('navadmin').classList.toggle('hide', p.role !== 'admin');
@@ -122,6 +124,7 @@ function wire(root, list) {
   root.querySelectorAll('[data-sel]').forEach((c) => (c.onchange = () => (c.checked ? sel.add(+c.dataset.sel) : sel.delete(+c.dataset.sel))));
 }
 async function render() {
+  if (view === 'admin' && me?.role !== 'admin') { view = 'home'; drug = null; }
   document.querySelector('.side')?.classList.remove('open');
   document.querySelectorAll('.nav[data-v]').forEach((n) => n.classList.toggle('on', n.dataset.v === view && !drug));
   const host = $('main'); host.innerHTML = ''; const m = document.createElement('div'); host.appendChild(m); m.innerHTML = '<p class="m">Loading…</p>';
@@ -251,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261128113655');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129204742');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -392,10 +395,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261128113655'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129204742'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261128113655');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129204742');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
