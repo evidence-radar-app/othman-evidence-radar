@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261129211809';
-import { pick } from './export.js?v=20261129211809';
+import { CFG } from './config.js?v=20261129212016';
+import { pick } from './export.js?v=20261129212016';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129211809');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129212016');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -376,34 +376,6 @@ async function runCompare(m, drugs) {
       <div class="m" style="margin-top:8px"><b>Saudi SFDA</b> (lists stored in this app)</div><div class="m">${sfLine}</div>
       <div class="m" style="margin-top:8px"><b>EMA</b>: not queried here. ${li('https://www.ema.europa.eu/en/search?search_api_fulltext=' + encodeURIComponent(d), 'Search EMA for ' + esc(d))}</div></div>`;
   };
-  const h2h = pf.map((p) => {
-    const eh = p.e ? p.e.resultList?.result || [] : null; const ec = p.e ? p.e.hitCount : null; const cs = p.c ? p.c.studies || [] : null; const cc = p.c ? p.c.totalCount : null;
-    const eL = eh && eh.length ? '<ul style="margin:6px 0 6px 18px;padding:0">' + eh.map((r) => `<li>${li(r.pmid ? 'https://europepmc.org/article/MED/' + r.pmid : 'https://europepmc.org/search?query=' + encodeURIComponent(r.title), esc((() => { const t = document.createElement('textarea'); t.innerHTML = String(r.title || 'untitled'); return t.value.replace(/<[^>]+>/g, ''); })()))} <span class="m">(${esc(r.pubYear || '')}${r.journalTitle ? ', ' + esc(r.journalTitle) : ''}${r.pubTypeList && r.pubTypeList.pubType ? ', ' + esc([].concat(r.pubTypeList.pubType).filter((x) => /Randomized|Meta|Systematic/.test(x)).join('/')) : ''})</span></li>`).join('') + '</ul>' : '<div class="m">None found.</div>';
-    const cL = cs && cs.length ? '<ul style="margin:6px 0 6px 18px;padding:0">' + cs.map((s) => { const p0 = s.protocolSection; const id = p0.identificationModule; return `<li>${li('https://clinicaltrials.gov/study/' + id.nctId, esc(id.briefTitle || id.nctId))} <span class="m">(${esc(id.nctId)}, ${esc(p0.statusModule?.overallStatus || '')})</span></li>`; }).join('') + '</ul>' : '<div class="m">None found.</div>';
-    return `<div class="card"><h3 style="margin:0 0 6px">${esc(p.a)} and ${esc(p.b)}</h3>
-      <div class="m">Studies that mention both drugs. <b>Not checked as direct comparisons</b>, so do not present these as head-to-head evidence.</div>
-      <div><b>${fmt(ec)}</b> randomised trials, meta-analyses or systematic reviews mention both drugs in title or abstract (Europe PMC) ${li(_epmcUrl(p.typed), 'open all')}</div>${eL}
-      <div><b>${fmt(cc)}</b> registered trials list both drugs as interventions (ClinicalTrials.gov)</div>${cL}</div>`;
-  }).join('');
-  const direct = pf.map((p) => {
-    const hits = directComparisons(p);
-    const body = hits.length ? hits.map((st) => {
-      const ps = st.protocolSection || {}; const id = ps.identificationModule || {}; const dm = ps.designModule || {};
-      const phase = (dm.phases || []).map((x) => String(x).replace(/^PHASE/i, 'Phase ')).join(', ') || 'phase not stated';
-      const enr = dm.enrollmentInfo && dm.enrollmentInfo.count ? 'N=' + Number(dm.enrollmentInfo.count).toLocaleString('en') : 'size not stated';
-      const cond = (ps.conditionsModule && ps.conditionsModule.conditions || []).slice(0, 3).join(', ');
-      const po = ((ps.outcomesModule && ps.outcomesModule.primaryOutcomes) || [])[0];
-      const arms = [...new Set(((ps.armsInterventionsModule && ps.armsInterventionsModule.armGroups) || []).map((g) => ((g.interventionNames || []).join(' '))).filter(Boolean))].join(' | ');
-      return `<li style="margin-bottom:8px">${li('https://clinicaltrials.gov/study/' + id.nctId, esc(id.briefTitle || id.nctId))} <span class="m">(${esc(id.nctId)})</span>
-        <div class="m">Design: ${esc(phase)}, ${esc(String((dm.studyType || 'interventional')).toLowerCase())}, ${esc(enr)}${cond ? ', ' + esc(cond) : ''}</div>
-        <div class="m">Arms as registered: ${esc(arms)}</div>
-        <div class="m">Primary endpoint: ${po && po.measure ? esc(String(po.measure).replace(/\s+/g, ' ').slice(0, 240)) : 'not stated in the registry record'}</div>
-        <div class="m">Result: ${st.hasResults ? li('https://clinicaltrials.gov/study/' + id.nctId + '?tab=results', 'results posted on ClinicalTrials.gov') + ' - the values are not summarised here, open the results table.' : 'no results posted on ClinicalTrials.gov; no result claim is made here.'}</div>
-      </li>`;
-    }).join('') : '<div class="m">None verified. No registered trial was found with both drugs listed as its own study arms.</div>';
-    return `<div class="card"><h3 style="margin:0 0 6px">${esc(p.a)} and ${esc(p.b)}</h3>
-      <div class="m">Counted as a direct comparison only when both drugs appear among the trial's own arm interventions in the registry record.</div><ul style="margin:8px 0 0 18px;padding:0">${body}</ul></div>`;
-  }).join('');
   const cell = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
   const ymd = (x) => { const t = String(x || ''); return t.length === 8 ? t.slice(0, 4) + '-' + t.slice(4, 6) + '-' + t.slice(6, 8) : t; };
   const HEAD = /^(INDICATIONS? AND USAGE|DOSAGE AND ADMINISTRATION|CONTRAINDICATIONS|WARNINGS? AND (PRECAUTIONS|CAUTIONS)|ADVERSE REACTIONS|BOXED WARNING|WARNING)\s*[:.]?\s*/i;
@@ -477,38 +449,6 @@ async function runCompare(m, drugs) {
     }).join('') : '<div class="m">None verified. No registered trial was found with both drugs listed as its own study arms.</div>';
     return `<div class="card"><h3 style="margin:0 0 6px">${esc(p.a)} and ${esc(p.b)}</h3>
       <div class="m">Counted as a direct comparison only when both drugs appear among the trial's own arm interventions in the registry record.</div><ul style="margin:8px 0 0 18px;padding:0">${body}</ul></div>`;
-  }).join('');
-  const cell = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
-  const ymd = (x) => { const t = String(x || ''); return t.length === 8 ? t.slice(0, 4) + '-' + t.slice(4, 6) + '-' + t.slice(6, 8) : t; };
-  const tidy = (v, max) => {
-    let t = cell(v).replace(/^\(?\d+(\.\d+)?\)?\s*/, '').replace(/^(BOXED WARNING|CONTRAINDICATIONS|ADVERSE REACTIONS|DOSAGE AND ADMINISTRATION|WARNINGS AND CAUTIONS|WARNING)\s*[:.]?\s*/i, '');
-    if (t.length > max) { const cut = t.slice(0, max); const dot = cut.lastIndexOf('. '); t = dot > max * 0.5 ? cut.slice(0, dot + 1) : cut + '...'; }
-    return t;
-  };
-  const sec = (lab, keys, max) => { for (const k of keys) { const v = lab && lab[k]; if (v && [].concat(v).length) return tidy([].concat(v)[0], max); } return ''; };
-  const cls = (lab, k) => { const o = (lab && lab.openfda) || {}; const v = o[k]; return v && [].concat(v).length ? [].concat(v)[0] : ''; };
-  const glLine = (f) => (f.guide === null ? 'could not be read' : f.guide.length ? f.guide.map((g) => g.url ? li(g.url, esc(g.title || 'guideline')) : esc(g.title || 'guideline')).join('; ') : 'none stored');
-  const rows = [
-    ['Class', (f) => cls(f.fda, 'pharm_class_epc')],
-    ['Mechanism', (f) => cls(f.fda, 'pharm_class_moa')],
-    ['Approved indication', (f) => sec(f.fda, ['indications_and_usage'], 260)],
-    ['Dose and route', (f) => sec(f.fda, ['dosage_and_administration'], 220)],
-    ['Key contraindications', (f) => sec(f.fda, ['contraindications'], 220)],
-    ['Key warnings', (f) => (f.fda && f.fda.boxed_warning ? 'Boxed warning: ' + tidy([].concat(f.fda.boxed_warning)[0], 220) : sec(f.fda, ['warnings_and_cautions'], 220))],
-    ['Common adverse effects', (f) => sec(f.fda, ['adverse_reactions'], 220)],
-    ['FDA approval', (f) => (f.fdaapp ? ymd(f.fdaapp.date) + ' (' + f.fdaapp.app + ')' : 'none found in Drugs@FDA for this name')],
-    ['Guidelines stored here', (f) => glLine(f)]
-  ];
-  const side = rows.map(([label, get]) => {
-    const vals = facts.map((f) => cell(get(f)));
-    const norm = vals.map((v) => v.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
-    const filled = norm.filter(Boolean);
-    const differs = filled.length > 1 && new Set(filled).size > 1;
-    const missing = vals.every((v) => !v);
-    return `<div style="border-top:1px solid #eef0f5;padding:8px 0">
-      <div style="display:flex;gap:8px;align-items:center;margin-bottom:2px"><b>${esc(label)}</b>${differs ? '<span style="font-size:11px;background:#e8f0ff;color:#1d4ed8;border-radius:9px;padding:1px 7px">differs</span>' : (filled.length ? '<span style="font-size:11px;background:#f1f3f7;color:#555;border-radius:9px;padding:1px 7px">same</span>' : '')}</div>
-      ${missing ? '<div class="m">Not stated on the label record found for these drugs.</div>' : facts.map((f, i) => `<div style="display:flex;gap:8px"><span class="m" style="min-width:104px;flex:0 0 auto">${esc(f.d)}</span><span style="flex:1">${vals[i] ? esc(vals[i]) : '<span class="m">not stated on the label record found</span>'}</span></div>`).join('')}
-    </div>`;
   }).join('');
   o.innerHTML = `<div class="card m" style="background:#fff8e6"><b>Read this first.</b> Rows marked <b>differs</b> are places where the drugs are not the same on the cited source. A difference is not a ranking, and nothing here says one drug is better than another. Study counts further down are research activity, not quality of evidence.</div>
     <h3 style="margin:14px 0 6px">Side by side</h3>
@@ -594,10 +534,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129211809'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129212016'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129211809');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129212016');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
