@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261129211803';
-import { pick } from './export.js?v=20261129211803';
+import { CFG } from './config.js?v=20261129211809';
+import { pick } from './export.js?v=20261129211809';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129211803');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129211809');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -265,7 +265,7 @@ async function confView(m) {
 }
 async function compareView(m) {
   const vals = window._cmpq || ['', '', '', ''];
-  m.innerHTML = `<div class="top"><h2>Compare drugs</h2></div><p class="m">Type 2 to 4 drugs of your choice (any drug, not only your watchlist). Use generic names, for example silodosin or tamsulosin. Numbers come live from public sources: Europe PMC, ClinicalTrials.gov, openFDA drug labels and the SFDA lists stored in this app. <b>Counts show how much research exists, not which drug is better.</b> Only the head-to-head section lists studies that mention both drugs.</p><div class="card"><div id="cmpin" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">${vals.map((v, i) => `<input data-q="${i}" value="${esc(v)}" placeholder="Drug ${i + 1}${i < 2 ? '' : ' (optional)'}" autocomplete="off">`).join('')}</div><div class="row" style="margin-top:10px"><button class="p" id="cmpgo">Compare</button><button id="cmpclr">Clear</button></div></div><div id="cmpout"></div>`;
+  m.innerHTML = `<div class="top"><h2>Compare drugs</h2></div><p class="m">Type 2 to 4 drugs of your choice (any drug, not only your watchlist). Use generic names, for example silodosin or tamsulosin. Numbers come live from public sources: Europe PMC, ClinicalTrials.gov, openFDA drug labels and the SFDA lists stored in this app. <b>Counts show how much research exists, not which drug is better.</b> Every row of the comparison names its source. A head-to-head trial is listed only when the registry record shows each drug in its own separate arm.</p><div class="card"><div id="cmpin" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">${vals.map((v, i) => `<input data-q="${i}" value="${esc(v)}" placeholder="Drug ${i + 1}${i < 2 ? '' : ' (optional)'}" autocomplete="off">`).join('')}</div><div class="row" style="margin-top:10px"><button class="p" id="cmpgo">Compare</button><button id="cmpclr">Clear</button></div></div><div id="cmpout"></div>`;
   const read = () => [...m.querySelectorAll('[data-q]')].map((x) => x.value.trim().replace(/["\\]/g, ''));
   const go = () => { window._cmpq = read(); runCompare(m, window._cmpq.filter((x) => x).filter((x, i, a) => a.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).slice(0, 4)); };
   $('cmpgo').onclick = go; $('cmpclr').onclick = () => { window._cmpq = ['', '', '', '']; compareView(m); };
@@ -594,10 +594,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129211803'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129211809'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129211803');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129211809');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
