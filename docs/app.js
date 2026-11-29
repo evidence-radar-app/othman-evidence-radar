@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261129211337';
-import { pick } from './export.js?v=20261129211337';
+import { CFG } from './config.js?v=20261129211410';
+import { pick } from './export.js?v=20261129211410';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129211337');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261129211410');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -278,6 +278,23 @@ const _epmc = (q, n = 1) => _j(`https://www.ebi.ac.uk/europepmc/webservices/rest
 const _epmcUrl = (q) => `https://europepmc.org/search?query=${encodeURIComponent(q)}`;
 const _ct = (qs) => _j(`https://clinicaltrials.gov/api/v2/studies?${qs}&countTotal=true&fields=NCTId,BriefTitle,OverallStatus,Phase`).catch(() => null);
 const _PT = { rct: 'PUB_TYPE:"Randomized Controlled Trial"', meta: 'PUB_TYPE:"Meta-Analysis"', sr: 'PUB_TYPE:"Systematic Review"', gl: 'PUB_TYPE:"Practice Guideline"' };
+async function fdaApproval(d) {
+  const want = String(d).toLowerCase().trim();
+  try {
+    const j = await _j(`https://api.fda.gov/drug/drugsfda.json?search=openfda.generic_name:%22${encodeURIComponent(d)}%22&limit=20`);
+    const rows = j.results || [];
+    const single = rows.filter((r) => {
+      const prods = r.products || [];
+      return prods.length && prods.every((p) => (p.active_ingredients || []).length === 1 && String((p.active_ingredients[0] || {}).name || '').toLowerCase().trim() === want);
+    });
+    const pool = single.length ? single : [];
+    const firsts = [];
+    for (const r of pool) for (const sub of r.submissions || []) if (sub.submission_status === 'AP' && sub.submission_type === 'ORIG' && sub.submission_status_date) firsts.push({ app: r.application_number, date: sub.submission_status_date });
+    if (!firsts.length) return null;
+    firsts.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    return firsts[0];
+  } catch (e) { return null; }
+}
 async function fdaLabel(d) {
   const want = String(d).toLowerCase().trim();
   const gen = (r) => String((r.openfda && r.openfda.generic_name && [].concat(r.openfda.generic_name)[0]) || '').toLowerCase().trim();
@@ -297,14 +314,16 @@ async function fdaLabel(d) {
 }
 async function drugFacts(d) {
   const base = _ta(d);
-  const [tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf] = await Promise.all([
+  const [tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf, guide, fdaapp, sfdaapp] = await Promise.all([
     _epmc(base), _epmc(`${base} AND ${_PT.rct}`), _epmc(`${base} AND ${_PT.meta}`), _epmc(`${base} AND ${_PT.sr}`), _epmc(`${base} AND ${_PT.gl}`),
     _ct(`query.intr=${encodeURIComponent(d)}&pageSize=1`), _ct(`query.intr=${encodeURIComponent(d)}&filter.overallStatus=RECRUITING&pageSize=1`), _ct(`query.intr=${encodeURIComponent(d)}&filter.advanced=${encodeURIComponent('AREA[Phase]PHASE3')}&pageSize=1`),
     fdaLabel(d),
     sb.from('sfda_items').select('list,trade,scientific,company,strength,form').or(`scientific.ilike.%${d}%,trade.ilike.%${d}%`).limit(50).then((r) => r.data || []).catch(() => null),
     sb.from('records').select('title,pub_date,journal,url,study_type').eq('drug_key', String(d).toLowerCase().replace(/[^a-z0-9]+/g, '-')).eq('kind', 'guideline').order('pub_date', { ascending: false, nullsFirst: false }).limit(3).then((r) => r.data || []).catch(() => null),
+    fdaApproval(d),
+    sb.from('sfda_items').select('trade,scientific,item_date,list').eq('list', 'approved').or(`scientific.ilike.%${d}%,trade.ilike.%${d}%`).order('item_date', { ascending: true }).limit(3).then((r) => r.data || []).catch(() => null),
   ]);
-  return { d, tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf, guide };
+  return { d, tot, rct, meta, sr, gl, ctAll, ctRec, ctP3, fda, sf, guide, fdaapp, sfdaapp };
 }
 async function pairFacts(a, b) {
   const both = `${_ta(a)} AND ${_ta(b)}`; const typed = `${both} AND (${_PT.rct} OR ${_PT.meta} OR ${_PT.sr})`;
@@ -326,15 +345,21 @@ async function runCompare(m, drugs) {
     const setId = lab ? String(lab.set_id || lab.id || '') : '';
     const indRaw = lab && lab.indications_and_usage ? String([].concat(lab.indications_and_usage)[0]).replace(/^\s*(1\s*)?INDICATIONS?\s*(AND|&)\s*USAGE\s*/i, '').replace(/\s+/g, ' ').trim() : '';
     const first = (indRaw.match(/^.{20,400}?\.(?=\s|$)/) || [indRaw.slice(0, 300)])[0].trim();
-    const cls = lab && lab.openfda && lab.openfda.pharm_class_epc ? [...new Set([].concat(lab.openfda.pharm_class_epc))] : [];
-    const moa = lab && lab.openfda && lab.openfda.pharm_class_moa ? [...new Set([].concat(lab.openfda.pharm_class_moa))] : [];
     const gl = f.guide;
+    const app = f.fdaapp;
+    const sf = f.sfdaapp;
+    const ymd = (x) => { const t = String(x || ''); return t.length === 8 ? t.slice(0, 4) + '-' + t.slice(4, 6) + '-' + t.slice(6, 8) : t; };
+    const fdaLine = app ? `FDA: first approved ${esc(ymd(app.date))} (${esc(app.app)}) ${li('https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=overview.process&ApplNo=' + encodeURIComponent(String(app.app).replace(/[^0-9]/g, '')), 'open')}` : 'FDA: no single-drug approval found in Drugs@FDA for this name.';
+    const sfdaLine = sf && sf.length ? `Saudi SFDA: registered ${esc(sf[0].item_date || 'date not stated')} (${esc(sf[0].trade || sf[0].scientific || '')}) ${li('https://sfda.gov.sa/en/drugs-list', 'SFDA list')}` : 'Saudi SFDA: no registration stored in this app for this name.';
     return `<div class="card"><h3 style="margin:0 0 6px">${esc(f.d)}</h3>
-      <div class="m">Source: FDA label record ${setId ? esc(gen || f.d) + (brand ? ' · ' + esc(brand) : '') + ' ' + li('https://api.fda.gov/drug/label.json?search=' + encodeURIComponent('set_id:"' + setId + '"'), 'open record') : 'not found under this name'}</div>
-      ${indRaw ? `<div class="m" style="margin-top:6px"><b>Approved indication</b> (label text): ${esc(first)}${indRaw.length > first.length ? '…' : ''}</div>` : '<div class="m" style="margin-top:6px"><b>Approved indication</b>: not stated on the label record found.</div>'}
-      <div class="m" style="margin-top:6px"><b>Class</b> (label): ${cls.length ? esc(cls.join('; ')) : 'not stated on this label record'}</div>
-      <div class="m" style="margin-top:4px"><b>Mechanism</b> (label): ${moa.length ? esc(moa.join('; ')) : 'not stated on this label record'}</div>
-      <div class="m" style="margin-top:6px"><b>Guidelines stored in this app that mention it</b>: ${gl === null ? 'could not be read' : gl.length ? '<ul style="margin:4px 0 0 18px;padding:0">' + gl.map((g) => `<li>${g.url ? li(g.url, esc(g.title || 'guideline')) : esc(g.title || 'guideline')} <span class="m">(${esc(String(g.pub_date || '').slice(0, 4))}${g.journal ? ', ' + esc(g.journal) : ''})</span></li>`).join('') + '</ul><div class="m">Titles only: open them to read what each one recommends.</div>' : 'none stored in this app for this drug. The app only collects guidelines for drugs on a watchlist.'}</div></div>`;
+      <div class="m"><b>1. Indication</b> ${lab ? '(' + esc(gen || f.d) + (brand ? ' · ' + esc(brand) : '') + ', FDA label record ' + li('https://api.fda.gov/drug/label.json?search=' + encodeURIComponent('set_id:"' + setId + '"'), 'open') + ')' : ''}</div>
+      <div class="m" style="margin:2px 0 8px">${indRaw ? esc(first) + (indRaw.length > first.length ? '…' : '') : 'Not stated on the label record found. No FDA label was found under this name.'}</div>
+      <div class="m"><b>2. Position in guidelines</b></div>
+      <div class="m" style="margin:2px 0 8px">${gl === null ? 'Could not be read.' : gl.length ? '<ul style="margin:0 0 0 18px;padding:0">' + gl.map((g) => `<li>${g.url ? li(g.url, esc(g.title || 'guideline')) : esc(g.title || 'guideline')} <span class="m">(${esc(String(g.pub_date || '').slice(0, 4))}${g.journal ? ', ' + esc(g.journal) : ''})</span></li>`).join('') + '</ul><div class="m">Titles only, each linked: open them to read what they recommend.</div>' : 'None stored in this app for this drug. The app only collects guidelines for drugs on a watchlist, so nothing can be cited here.'}</div>
+      <div class="m"><b>3. Approved when</b></div>
+      <div class="m" style="margin:2px 0 2px">${fdaLine}</div>
+      <div class="m" style="margin:0 0 2px">${sfdaLine}</div>
+      <div class="m" style="margin:0">EMA: not verified here. ${li('https://www.ema.europa.eu/en/medicines?search_api_fulltext=' + encodeURIComponent(f.d), 'Search EMA')}</div></div>`;
   };
   const card = (f) => {
     const d = f.d, base = _ta(d); const lab = f.fda;
@@ -365,7 +390,7 @@ async function runCompare(m, drugs) {
   }).join('');
   o.innerHTML = `<div class="card m" style="background:#fff8e6"><b>Read this first.</b> The counts below are research activity. A drug with more studies is not a better drug. The head-to-head section lists studies that mention both drugs in the title or abstract. I have not checked that each one is a direct comparison, so open it and read it before you quote it.</div>
     <h3 style="margin:14px 0 6px">Positioning</h3>
-    <p class="m">Read from the FDA label record named in each card and from the guidelines stored in this app. Each line names its source. Nothing here says one drug is better than another, and the app does not summarize a recommendation it has not read.</p>
+    <p class="m">Three rows per drug: the approved indication, where the guidelines stored in this app place it, and when it was approved. Each row names its source. Where a source is missing it says so instead of guessing. Nothing here says one drug is better than another.</p>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;align-items:start">${facts.map(posCard).join('')}</div>
     <h3 style="margin:16px 0 6px">Research activity</h3>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;align-items:start">${facts.map(card).join('')}</div>
@@ -436,10 +461,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129211337'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261129211410'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129211337');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261129211410');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
