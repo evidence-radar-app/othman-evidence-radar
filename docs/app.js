@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261202135919';
-import { pick } from './export.js?v=20261202135919';
+import { CFG } from './config.js?v=20261202140103';
+import { pick } from './export.js?v=20261202140103';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202135919');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202140103');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -482,11 +482,11 @@ async function runCompare(m, drugs) {
   const hcLine = (f) => { const h = f.hc; if (!h) return 'could not be read'; return h.total ? h.total + ' product' + (h.total > 1 ? 's' : '') + ' listed; ' + h.marketed + ' of the first ' + h.checked + ' checked currently marketed' + (h.brands.length ? ' (e.g. ' + esc(h.brands.join(', ')) + ')' : '') + ' ' + li('https://health-products.canada.ca/dpd-bdpp/', 'search the database') : 'none found: no product in the Health Canada database lists this ingredient'; };
   const glance = () => {
     const cellFda = (f) => (f.fdaapp ? 'Approved. First approval ' + esc(ymd(f.fdaapp.date)) : f.fda ? 'Label found. Approval date not found' : 'No FDA record found');
-    const cellEma = (f) => { const e = f.ema; if (!e) return 'Could not be read'; const sg = e.meds.filter(_single); const au = sg.filter((x) => /^authorised$/i.test(x.s)); return (au.length ? 'Authorised centrally (' + esc(au.slice(0, 2).map((x) => x.n).join(', ')) + ')' : sg.length ? 'Listed, not currently authorised' : 'Not centrally authorised (may be national)') + (e.refs.length ? '. Referral: ' + esc(e.refs[0].st || e.refs[0].t) : ''); };
+    const cellEma = (f) => { const e = f.ema; if (!e) return 'Could not be read'; const sg = e.meds.filter(_single); const au = sg.filter((x) => /^authorised$/i.test(x.s)); return (au.length ? 'Authorised centrally (' + esc(au.slice(0, 2).map((x) => x.n).join(', ')) + ')' : sg.length ? 'Listed, not currently authorised' : 'Not centrally authorised (may be national)') + (e.refs.length ? '. EMA referral: ' + esc(e.refs[0].t) + (e.refs[0].st ? ' (' + esc(e.refs[0].st) + ')' : '') : ''); };
     const cellHc = (f) => (!f.hc ? 'Could not be read' : f.hc.total ? f.hc.total + ' product' + (f.hc.total > 1 ? 's' : '') + ', ' + f.hc.marketed + ' marketed of ' + f.hc.checked + ' checked' : 'No product found');
     const cellSf = (f) => (f.sfdaapp === null ? 'Could not be read' : f.sfdaapp && f.sfdaapp.length ? 'On the SFDA approved list' : 'Not in the lists stored here');
     const td = (t) => `<td style="padding:6px 8px;border-top:1px solid #eef0f5;vertical-align:top">${t}</td>`;
-    return `<div class="card" style="overflow-x:auto"><b>Regulators at a glance</b><div class="m">Where each drug stands with each regulator, from the sources named below. "Not found" means the source has no record under this name, which is a finding in itself: it does not mean the drug is unsafe or unapproved everywhere.</div>
+    return `<div class="card" style="overflow-x:auto"><div class="m">Where each drug stands with each regulator, from the sources named below. "Not found" means the source has no record under this name, which is a finding in itself: it does not mean the drug is unsafe or unapproved everywhere. The SFDA column reads only the lists stored in this app.</div>
       <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:6px;min-width:520px"><tr style="text-align:left"><th style="padding:6px 8px">Drug</th><th style="padding:6px 8px">US FDA</th><th style="padding:6px 8px">EMA (EU)</th><th style="padding:6px 8px">Health Canada</th><th style="padding:6px 8px">Saudi SFDA</th></tr>
       ${facts.map((f) => `<tr>${td('<b>' + esc(f.d) + '</b>')}${td(cellFda(f))}${td(cellEma(f))}${td(cellHc(f))}${td(cellSf(f))}</tr>`).join('')}</table></div>`;
   };
@@ -652,10 +652,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202135919'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202140103'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202135919');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202140103');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
