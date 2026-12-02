@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261202140639';
-import { pick } from './export.js?v=20261202140639';
+import { CFG } from './config.js?v=20261202141315';
+import { pick } from './export.js?v=20261202141315';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202140639');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202141315');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -372,16 +372,39 @@ async function resolveName(d) {
   } catch (e) { /* keep the name as typed */ }
   return { d, note: '' };
 }
+
+const _CB = 'https://www.ebi.ac.uk/chembl/api/data';
+async function chemblFacts(d) {
+  try {
+    const q = encodeURIComponent(d); const low = String(d).toLowerCase().trim();
+    let m = null;
+    const a = await _j(`${_CB}/molecule.json?molecule_synonyms__molecule_synonym__iexact=${q}&limit=5`, 12000).catch(() => null);
+    const ok = (x) => x && (String(x.pref_name || '').toLowerCase() === low || (x.molecule_synonyms || []).some((y) => String(y.molecule_synonym || '').toLowerCase() === low));
+    m = a && (a.molecules || []).find((x) => x.max_phase != null && ok(x)) || a && (a.molecules || [])[0] || null;
+    if (!m) { const b = await _j(`${_CB}/molecule/search.json?q=${q}&limit=5`, 12000).catch(() => null); m = b && (b.molecules || []).find(ok) || null; }
+    if (!m) return { found: false };
+    const id = m.molecule_chembl_id; const atcCode = (m.atc_classifications || [])[0] || '';
+    const [mech, ind, atc] = await Promise.all([
+      _j(`${_CB}/mechanism.json?molecule_chembl_id=${id}`, 12000).catch(() => null),
+      _j(`${_CB}/drug_indication.json?molecule_chembl_id=${id}&limit=30`, 12000).catch(() => null),
+      atcCode ? _j(`${_CB}/atc_class.json?level5=${atcCode}`, 12000).catch(() => null) : null,
+    ]);
+    const mm = [...new Set(((mech && mech.mechanisms) || []).map((x) => x.mechanism_of_action).filter((x) => x && !/^unknown$/i.test(x)))];
+    const inds = []; ((ind && ind.drug_indications) || []).sort((x, y) => (y.max_phase_for_ind || 0) - (x.max_phase_for_ind || 0)).forEach((x) => { if (x.mesh_heading && !inds.some((z) => z.n === x.mesh_heading)) inds.push({ n: x.mesh_heading, p: Number(x.max_phase_for_ind) || 0 }); });
+    const ac = atc && atc.atc && atc.atc[0];
+    return { found: true, id, name: m.pref_name || d, phase: Number(m.max_phase) || 0, type: m.molecule_type || '', atcCode, atcText: ac ? [ac.level3_description, ac.level4_description].filter(Boolean).join(' / ').toLowerCase() : '', mech: mm, inds: inds.slice(0, 5), fa: m.first_approval || null };
+  } catch (e) { return null; }
+}
 async function regFacts(d) {
-  const [fda, sf, guide, fdaapp, fdacls, sfdaapp, ema, hc] = await Promise.all([
+  const [fda, sf, guide, fdaapp, fdacls, sfdaapp, ema, hc, cb] = await Promise.all([
     fdaLabel(d),
     sb.from('sfda_items').select('list,trade,scientific,company,strength,form').or(`scientific.ilike.%${d}%,trade.ilike.%${d}%`).limit(50).then((r) => r.data || []).catch(() => null),
     sb.from('records').select('title,pub_date,journal,url,study_type').eq('drug_key', String(d).toLowerCase().replace(/[^a-z0-9]+/g, '-')).eq('kind', 'guideline').order('pub_date', { ascending: false, nullsFirst: false }).limit(3).then((r) => r.data || []).catch(() => null),
     fdaApproval(d), fdaClass(d),
     sb.from('sfda_items').select('trade,scientific,item_date,list').eq('list', 'approved').or(`scientific.ilike.%${d}%,trade.ilike.%${d}%`).order('item_date', { ascending: true }).limit(3).then((r) => r.data || []).catch(() => null),
-    emaFacts(d).catch(() => null), hcFacts(d).catch(() => null),
+    emaFacts(d).catch(() => null), hcFacts(d).catch(() => null), chemblFacts(d),
   ]);
-  return { d, fda, sf, guide, fdaapp, fdacls, sfdaapp, ema, hc };
+  return { d, fda, sf, guide, fdaapp, fdacls, sfdaapp, ema, hc, cb };
 }
 async function resFacts(d) {
   const base = _ta(d);
@@ -464,6 +487,12 @@ async function runCompare(m, drugs) {
     } }
     return '';
   };
+  const cbLink = (f) => (f.cb && f.cb.id ? ' ' + li('https://www.ebi.ac.uk/chembl/compound_report_card/' + f.cb.id + '/', 'ChEMBL') : '');
+  const cbFb = '<span class="m">Fallback, no FDA label: </span>';
+  const cbName = (f) => (f.cb && f.cb.found ? cbFb + 'drug record "' + esc(f.cb.name) + '" in ChEMBL (EMBL-EBI)' + (f.cb.phase >= 4 ? ', highest development phase 4 (marketed somewhere)' : f.cb.phase ? ', highest phase reached ' + f.cb.phase + ' (not marketed)' : '') + cbLink(f) : '');
+  const cbAtc = (f) => (f.cb && f.cb.atcCode ? cbFb + 'WHO ATC ' + esc(f.cb.atcCode) + (f.cb.atcText ? ': ' + esc(f.cb.atcText) : '') + ' (via ChEMBL)' + cbLink(f) : '');
+  const cbMech = (f) => (f.cb && f.cb.mech && f.cb.mech.length ? cbFb + esc(f.cb.mech.slice(0, 2).join('; ')) + ' (ChEMBL)' + cbLink(f) : '');
+  const cbInd = (f) => (f.cb && f.cb.inds && f.cb.inds.length ? cbFb + 'conditions recorded in ChEMBL (a database of indications and trials, not an approved label): ' + esc(f.cb.inds.map((x) => x.n + (x.p >= 4 ? ' (approved somewhere)' : ' (phase ' + x.p + ')')).join('; ')) + cbLink(f) : '');
   const cls = (f, k) => { const c = f.fdacls || {}; return c[k] || ''; };
   const AE = /(most common|commonly reported|adverse reactions? (leading|reported|resulting))/i;
   const AEBAD = /mean age|were older|baseline|randomi[sz]ed|placebo-controlled|study population|demographic/i;
@@ -489,20 +518,21 @@ async function runCompare(m, drugs) {
     const cellSf = (f) => (f.sfdaapp === null ? 'Could not be read' : f.sfdaapp && f.sfdaapp.length ? 'On the SFDA approved list' : 'Not in the lists stored here');
     const ln = (k, v) => `<div style="display:flex;gap:8px;border-top:1px solid #eef0f5;padding:5px 0"><span class="m" style="min-width:86px;flex:0 0 auto">${k}</span><span style="flex:1">${v}</span></div>`;
     return `<div class="m" style="margin-bottom:6px">Where each drug stands with each regulator, from the sources named below. "Not found" means the source has no record under this name, which is a finding in itself: it does not mean the drug is unsafe or unapproved everywhere. The SFDA line reads only the lists stored in this app.</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start">${facts.map((f) => `<div class="card"><h3 style="margin:0 0 4px">${esc(f.d)}</h3>${ln('US FDA', cellFda(f))}${ln('EMA (EU)', cellEma(f))}${ln('Health Canada', cellHc(f))}${ln('Saudi SFDA', cellSf(f))}</div>`).join('')}</div>`;
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start">${facts.map((f) => `<div class="card"><h3 style="margin:0 0 4px">${esc(f.d)}</h3>${ln('US FDA', cellFda(f))}${ln('EMA (EU)', cellEma(f))}${ln('Health Canada', cellHc(f))}${ln('Saudi SFDA', cellSf(f))}${ln('ChEMBL', f.cb && f.cb.found ? esc(f.cb.name) + (f.cb.atcCode ? ', ATC ' + esc(f.cb.atcCode) : '') + (f.cb.phase >= 4 ? ', reached phase 4' : f.cb.phase ? ', phase ' + f.cb.phase : '') : 'No record under this name')}</div>`).join('')}</div>`;
   };
-  const unknown = facts.filter((f) => !loading && !f.fda && f.ema && !f.ema.meds.length && !f.ema.refs.length && f.hc && !f.hc.total && f.tot && f.tot.hitCount === 0).map((f) => esc(f.d));
+  const unknown = facts.filter((f) => !loading && !f.fda && f.ema && !f.ema.meds.length && !f.ema.refs.length && f.hc && !f.hc.total && !(f.cb && f.cb.found) && f.tot && f.tot.hitCount === 0).map((f) => esc(f.d));
   const noteHtml = notes.map((x) => `<div class="card m" style="background:#eef6ff">${esc(x)}</div>`).join('') + (unknown.length ? `<div class="card m" style="background:#fff4f4"><b>No source recognised ${unknown.join(', ')}.</b> Check the spelling, or try the generic (international non-proprietary) name.</div>` : '');
   const rows = [
-    ['Label record read', (f) => prod(f)],
-    ['Class', (f) => cls(f, 'epc')],
-    ['Mechanism', (f) => cls(f, 'moa')],
-    ['Approved indication', (f) => sec(f.fda, ['indications_and_usage'], 260)],
+    ['Label record read', true, (f) => (prod(f) ? esc(prod(f)) : cbName(f))],
+    ['Class', true, (f) => (cls(f, 'epc') ? esc(cls(f, 'epc')) : cbAtc(f))],
+    ['Mechanism', true, (f) => (cls(f, 'moa') ? esc(cls(f, 'moa')) : cbMech(f))],
+    ['Approved indication', true, (f) => (sec(f.fda, ['indications_and_usage'], 260) ? esc(sec(f.fda, ['indications_and_usage'], 260)) : cbInd(f))],
     ['Dose and route', (f) => cell(pick(f.fda, ['dosage_and_administration'], /\d+\s*(mg|mcg|g|units|ml)\b/i, 220)).replace(/^\(\s*\d+(\.\d+)?\s*\)\s*/, '').replace(/^[•\-]\s*/, '')],
     ['Key contraindications', (f) => sec(f.fda, ['contraindications'], 220)],
     ['Key warnings', (f) => (f.fda && f.fda.boxed_warning ? 'Boxed warning: ' + tidy([].concat(f.fda.boxed_warning)[0], 200) : pick(f.fda, ['warnings_and_cautions', 'warnings'], /:/, 220))],
     ['Common adverse effects', (f) => ae(f)],
     ['Approved when (FDA)', true, (f) => (f.fdaapp ? (f.fdaapp.kind === 'ANDA' ? 'earliest generic (ANDA) approval in Drugs@FDA: ' + ymd(f.fdaapp.date) + ', no original NDA or BLA found, so this is not the first approval (' : 'first approved ' + ymd(f.fdaapp.date) + (f.fdaapp.brand ? ', ' + esc(f.fdaapp.brand) : '') + ' (') + f.fdaapp.app + ') ' + li('https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=overview.process&ApplNo=' + encodeURIComponent(String(f.fdaapp.app).replace(/[^0-9]/g, '')), 'open') : 'none found in Drugs@FDA for this name')],
+    ['Other drug databases', true, (f) => (f.cb && f.cb.found ? 'ChEMBL: ' + esc(f.cb.name) + (f.cb.atcCode ? ', ATC ' + esc(f.cb.atcCode) : '') + (f.cb.phase >= 4 ? ', phase 4' : f.cb.phase ? ', phase ' + f.cb.phase : '') + cbLink(f) : 'ChEMBL: no record under this name')],
     ['Approved when (EMA)', true, (f) => emaFirst(f)],
     ['Approved when (Saudi SFDA)', true, (f) => sfdaLine(f)],
     ['EMA: centrally authorised medicines', true, (f) => emaMeds(f)],
@@ -519,7 +549,7 @@ async function runCompare(m, drugs) {
     const differs = real.length > 1 && new Set(real).size > 1;
     return `<div style="border-top:1px solid #eef0f5;padding:8px 0">
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:2px"><b>${esc(label)}</b>${differs ? '<span style="font-size:11px;background:#e8f0ff;color:#1d4ed8;border-radius:9px;padding:1px 7px">differs</span>' : (real.length > 1 ? '<span style="font-size:11px;background:#f1f3f7;color:#555;border-radius:9px;padding:1px 7px">same</span>' : '')}</div>
-      ${facts.map((f, i) => `<div style="display:flex;gap:8px"><span class="m" style="min-width:104px;flex:0 0 auto">${esc(f.d)}</span><span style="flex:1">${vals[i] ? (PLACE.test(norm[i]) ? '<span class="m">' + (isHtml ? vals[i] : esc(vals[i])) + '</span>' : vals[i]) : '<span class="m">' + (f.fda ? 'not stated on the label record found' : 'no FDA label record found for this name (not US-approved, or sold in the US under another name)') + '</span>'}</span></div>`).join('')}
+      ${facts.map((f, i) => `<div style="display:flex;gap:8px"><span class="m" style="min-width:104px;flex:0 0 auto">${esc(f.d)}</span><span style="flex:1">${vals[i] ? (PLACE.test(norm[i]) ? '<span class="m">' + (isHtml ? vals[i] : esc(vals[i])) + '</span>' : vals[i]) : '<span class="m">' + (f.fda ? 'not stated on the label record found' : 'no FDA label, so the dose, contraindication, warning and side-effect text is not available from any source here (the drug is not US-approved, or is sold under another name). The rows above use EMA, Health Canada and ChEMBL instead.') + '</span>'}</span></div>`).join('')}
     </div>`;
   }).join('');
   const h2h = pf.map((p) => {
@@ -655,10 +685,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202140639'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202141315'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202140639');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202141315');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
