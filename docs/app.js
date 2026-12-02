@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261202140103';
-import { pick } from './export.js?v=20261202140103';
+import { CFG } from './config.js?v=20261202140243';
+import { pick } from './export.js?v=20261202140243';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202140103');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202140243');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -420,11 +420,12 @@ function directComparisons(p) {
   });
 }
 async function runCompare(m, drugs) {
-  const o = $('cmpout'); let notes = [];
+  const o = $('cmpout'); let notes = []; const tok = (window._cmpTok = (window._cmpTok || 0) + 1); const stale = () => tok !== window._cmpTok;
   if (drugs.length < 2) { o.innerHTML = '<div class="card m">Type at least two different drugs.</div>'; return; }
   o.innerHTML = '<div class="card m">Looking up public sources for ' + drugs.map(esc).join(', ') + '... this takes a few seconds.</div>';
   const pairs = [];
   const render = (facts, pf, loading) => {
+    if (stale()) return;
   const n = (j, k) => (j ? (j[k] ?? 0) : null); const fmt = (v) => (v === null ? (loading ? 'loading...' : 'unavailable') : Number(v).toLocaleString('en'));
   const li = (a, t) => `<a href="${esc(a)}" target="_blank" rel="noopener">${t}</a>`;
   const card = (f) => {
@@ -579,11 +580,13 @@ async function runCompare(m, drugs) {
     drugs = rs.map((x) => x.d).filter((x, i, a) => a.indexOf(x) === i);
     if (drugs.length < 2) { o.innerHTML = '<div class="card m">Those names are the same drug. Type at least two different drugs.</div>'; return; }
     for (let i = 0; i < drugs.length; i++) for (let j = i + 1; j < drugs.length; j++) pairs.push([drugs[i], drugs[j]]);
+    if (stale()) return;
     const reg = await Promise.all(drugs.map(regFacts));
     render(reg, pairs.map((p) => ({ a: p[0], b: p[1], e: null, c: null, v: null })), true);
     const [res, pf] = await Promise.all([Promise.all(drugs.map(resFacts)), Promise.all(pairs.map((p) => pairFacts(p[0], p[1])))]);
     render(reg.map((f, i) => Object.assign({}, f, res[i])), pf, false);
   } catch (e) {
+    if (stale()) return;
     o.insertAdjacentHTML('afterbegin', '<div class="card m" style="background:#fff4f4"><b>Part of the comparison could not be finished</b> (' + esc(String((e && e.message) || e)) + '). <button id="cmpretry">Try again</button></div>');
     const b = $('cmpretry'); if (b) b.onclick = () => runCompare(m, drugs);
   }
@@ -652,10 +655,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202140103'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202140243'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202140103');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202140243');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
