@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261202141738';
-import { pick } from './export.js?v=20261202141738';
+import { CFG } from './config.js?v=20261202141956';
+import { pick } from './export.js?v=20261202141956';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202141738');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202141956');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -316,8 +316,10 @@ async function fdaClass(d) {
       try {
         const j = await _j(`https://api.fda.gov/drug/label.json?search=${q}+AND+_exists_:${field}&limit=10`);
         const dl = String(d).toLowerCase(); const single = (x) => { const g = [].concat((x.openfda && x.openfda.generic_name) || []).map((y) => String(y).toLowerCase()); return g.length && g.every((y) => y.startsWith(dl) && !/ and |,|\+|;/.test(y)); };
-        const r = (j.results || []).find((x) => single(x) && x.openfda[field.split('.')[1]] && [].concat(x.openfda[field.split('.')[1]]).length);
-        if (r) { out[k] = String([].concat(r.openfda[field.split('.')[1]])[0]); break; }
+        const fk = field.split('.')[1]; const votes = {};
+        (j.results || []).filter((x) => single(x) && x.openfda[fk] && [].concat(x.openfda[fk]).length).forEach((x) => { const v = String([].concat(x.openfda[fk])[0]); votes[v] = (votes[v] || 0) + 1; });
+        const best = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
+        if (best) { out[k] = best[0]; break; }
       } catch (e) { /* try the wildcard form */ }
     }
   }
@@ -331,7 +333,8 @@ async function fdaLabel(d) {
   const pick = (arr) => {
     if (!arr || !arr.length) return null;
     const exact = arr.filter((r) => gen(r) === want); const near = arr.filter((r) => gen(r).startsWith(want));
-    const pool = exact.length ? exact : (near.length ? near : arr);
+    let pool = exact.length ? exact : (near.length ? near : arr);
+    const rxOnly = pool.filter((r) => /PRESCRIPTION/i.test([].concat((r.openfda && r.openfda.product_type) || []).join(' ')) && len(r) > 40); if (rxOnly.length) pool = rxOnly;
     const branded = pool.filter((r) => brandOf(r) && brandOf(r) !== want);
     const hasCls = (r) => (r.openfda && r.openfda.pharm_class_epc && r.openfda.pharm_class_epc.length ? 1 : 0);
     const rx = (r) => (/PRESCRIPTION/i.test([].concat((r.openfda && r.openfda.product_type) || []).join(' ')) && len(r) > 40 ? 1 : 0);
@@ -687,10 +690,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202141738'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202141956'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202141738');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202141956');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
