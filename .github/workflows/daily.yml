@@ -33,8 +33,11 @@ jobs:
         run: cd job && node cites.mjs
         env:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      - name: EMA lists for Compare (daily copy)
+        continue-on-error: true
+        run: cd job && node regulators.mjs
       - name: keep schedule alive
         run: |
           date -u > .heartbeat
           git config user.name radar-bot; git config user.email bot@users.noreply.github.com
-          git add .heartbeat; git commit -m "heartbeat" || true; git push || true
+          git add .heartbeat docs/data/ema.json; git commit -m "heartbeat" || true; git push || true
