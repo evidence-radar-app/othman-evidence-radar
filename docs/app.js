@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261202140437';
-import { pick } from './export.js?v=20261202140437';
+import { CFG } from './config.js?v=20261202140639';
+import { pick } from './export.js?v=20261202140639';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202140437');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202140639');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -487,10 +487,9 @@ async function runCompare(m, drugs) {
     const cellEma = (f) => { const e = f.ema; if (!e) return 'Could not be read'; const sg = e.meds.filter(_single); const au = sg.filter((x) => /^authorised$/i.test(x.s)); return (au.length ? 'Authorised centrally (' + esc(au.slice(0, 2).map((x) => x.n).join(', ')) + ')' : sg.length ? 'Listed, not currently authorised' : 'Not centrally authorised (may be national)') + (e.refs.length ? '. EMA referral: ' + esc(e.refs[0].t) + (e.refs[0].st ? ' (' + esc(e.refs[0].st) + ')' : '') : ''); };
     const cellHc = (f) => (!f.hc ? 'Could not be read' : f.hc.total ? f.hc.total + ' product' + (f.hc.total > 1 ? 's' : '') + ', ' + f.hc.marketed + ' marketed of ' + f.hc.checked + ' checked' : 'No product found');
     const cellSf = (f) => (f.sfdaapp === null ? 'Could not be read' : f.sfdaapp && f.sfdaapp.length ? 'On the SFDA approved list' : 'Not in the lists stored here');
-    const td = (t) => `<td style="padding:6px 8px;border-top:1px solid #eef0f5;vertical-align:top">${t}</td>`;
-    return `<div class="card" style="overflow-x:auto"><div class="m">Where each drug stands with each regulator, from the sources named below. "Not found" means the source has no record under this name, which is a finding in itself: it does not mean the drug is unsafe or unapproved everywhere. The SFDA column reads only the lists stored in this app.</div>
-      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:6px;min-width:520px"><tr style="text-align:left"><th style="padding:6px 8px">Drug</th><th style="padding:6px 8px">US FDA</th><th style="padding:6px 8px">EMA (EU)</th><th style="padding:6px 8px">Health Canada</th><th style="padding:6px 8px">Saudi SFDA</th></tr>
-      ${facts.map((f) => `<tr>${td('<b>' + esc(f.d) + '</b>')}${td(cellFda(f))}${td(cellEma(f))}${td(cellHc(f))}${td(cellSf(f))}</tr>`).join('')}</table></div>`;
+    const ln = (k, v) => `<div style="display:flex;gap:8px;border-top:1px solid #eef0f5;padding:5px 0"><span class="m" style="min-width:86px;flex:0 0 auto">${k}</span><span style="flex:1">${v}</span></div>`;
+    return `<div class="m" style="margin-bottom:6px">Where each drug stands with each regulator, from the sources named below. "Not found" means the source has no record under this name, which is a finding in itself: it does not mean the drug is unsafe or unapproved everywhere. The SFDA line reads only the lists stored in this app.</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;align-items:start">${facts.map((f) => `<div class="card"><h3 style="margin:0 0 4px">${esc(f.d)}</h3>${ln('US FDA', cellFda(f))}${ln('EMA (EU)', cellEma(f))}${ln('Health Canada', cellHc(f))}${ln('Saudi SFDA', cellSf(f))}</div>`).join('')}</div>`;
   };
   const unknown = facts.filter((f) => !loading && !f.fda && f.ema && !f.ema.meds.length && !f.ema.refs.length && f.hc && !f.hc.total && f.tot && f.tot.hitCount === 0).map((f) => esc(f.d));
   const noteHtml = notes.map((x) => `<div class="card m" style="background:#eef6ff">${esc(x)}</div>`).join('') + (unknown.length ? `<div class="card m" style="background:#fff4f4"><b>No source recognised ${unknown.join(', ')}.</b> Check the spelling, or try the generic (international non-proprietary) name.</div>` : '');
@@ -656,10 +655,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202140437'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202140639'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202140437');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202140639');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
