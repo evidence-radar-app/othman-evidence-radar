@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261202140243';
-import { pick } from './export.js?v=20261202140243';
+import { CFG } from './config.js?v=20261202140437';
+import { pick } from './export.js?v=20261202140437';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202140243');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202140437');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -292,21 +292,22 @@ const _epmc = _pmCount;
 const _ct = (qs) => _j(`https://clinicaltrials.gov/api/v2/studies?${qs}&countTotal=true&fields=NCTId,BriefTitle,OverallStatus,Phase`).catch(() => null);
 const _PT = { rct: '"randomized controlled trial"[pt]', meta: '"meta-analysis"[pt]', sr: 'systematic[sb]', gl: '"practice guideline"[pt]' };
 async function fdaApproval(d) {
+  // Original approval is read from NDA/BLA applications searched by active ingredient. Generic (ANDA) approvals are only a fallback and are labelled as such.
   const want = String(d).toLowerCase().trim();
-  const urls = [`https://api.fda.gov/drug/drugsfda.json?search=openfda.generic_name:%22${encodeURIComponent(d)}%22&limit=20`,
-    `https://api.fda.gov/drug/drugsfda.json?search=openfda.generic_name:${encodeURIComponent(d)}*&limit=20`];
-  for (const url of urls) {
-    let rows = [];
-    try { const j = await _j(url); rows = j.results || []; } catch (e) { rows = []; }
-    const single = rows.filter((r) => {
-      const prods = r.products || [];
-      return prods.length && prods.every((p) => (p.active_ingredients || []).length === 1 && String((p.active_ingredients[0] || {}).name || '').toLowerCase().includes(want));
-    });
-    const firsts = [];
-    for (const r of single) for (const sub of r.submissions || []) if (sub.submission_status === 'AP' && sub.submission_type === 'ORIG' && sub.submission_status_date) firsts.push({ app: r.application_number, date: sub.submission_status_date });
-    if (firsts.length) { firsts.sort((a, b) => String(a.date).localeCompare(String(b.date))); return firsts[0]; }
-  }
-  return null;
+  const base = 'https://api.fda.gov/drug/drugsfda.json?search=products.active_ingredients.name:';
+  const earliest = async (pre) => {
+    for (const nm of [`%22${encodeURIComponent(d)}%22`, `${encodeURIComponent(d)}*`]) {
+      let rows = [];
+      try { const j = await _j(`${base}${nm}+AND+application_number:${pre}*&limit=100`); rows = j.results || []; } catch (e) { rows = []; }
+      const single = rows.filter((r) => { const prods = r.products || []; return prods.length && prods.every((p) => (p.active_ingredients || []).length === 1 && String((p.active_ingredients[0] || {}).name || '').toLowerCase().includes(want)); });
+      const firsts = [];
+      for (const r of single) for (const sub of r.submissions || []) if (sub.submission_status === 'AP' && sub.submission_type === 'ORIG' && sub.submission_status_date) firsts.push({ app: r.application_number, date: sub.submission_status_date, brand: ((r.products || [])[0] || {}).brand_name || '' });
+      if (firsts.length) { firsts.sort((x, y) => String(x.date).localeCompare(String(y.date))); return firsts[0]; }
+    }
+    return null;
+  };
+  for (const pre of ['NDA', 'BLA']) { const r = await earliest(pre); if (r) return Object.assign({ kind: pre }, r); }
+  const g = await earliest('ANDA'); return g ? Object.assign({ kind: 'ANDA' }, g) : null;
 }
 async function fdaClass(d) {
   const out = {};
@@ -482,7 +483,7 @@ async function runCompare(m, drugs) {
   const emaRefs = (f) => { const e = f.ema; if (!e) return 'could not be read'; return e.refs.length ? e.refs.slice(0, 3).map((r) => (r.u ? li(r.u, esc(r.n)) : esc(r.n)) + ' <span class="m">(' + esc(r.t) + (r.st ? ', ' + esc(r.st) : '') + (r.ec ? ', EC decision ' + esc(r.ec) : '') + ')</span>').join('<br>') : 'none found: no EMA referral lists this substance'; };
   const hcLine = (f) => { const h = f.hc; if (!h) return 'could not be read'; return h.total ? h.total + ' product' + (h.total > 1 ? 's' : '') + ' listed; ' + h.marketed + ' of the first ' + h.checked + ' checked currently marketed' + (h.brands.length ? ' (e.g. ' + esc(h.brands.join(', ')) + ')' : '') + ' ' + li('https://health-products.canada.ca/dpd-bdpp/', 'search the database') : 'none found: no product in the Health Canada database lists this ingredient'; };
   const glance = () => {
-    const cellFda = (f) => (f.fdaapp ? 'Approved. First approval ' + esc(ymd(f.fdaapp.date)) : f.fda ? 'Label found. Approval date not found' : 'No FDA record found');
+    const cellFda = (f) => (f.fdaapp ? (f.fdaapp.kind === 'ANDA' ? 'Approved (generics only in the data). Earliest generic ' : 'Approved. First approval ') + esc(ymd(f.fdaapp.date)) : f.fda ? 'Label found. Approval date not found' : 'No FDA record found');
     const cellEma = (f) => { const e = f.ema; if (!e) return 'Could not be read'; const sg = e.meds.filter(_single); const au = sg.filter((x) => /^authorised$/i.test(x.s)); return (au.length ? 'Authorised centrally (' + esc(au.slice(0, 2).map((x) => x.n).join(', ')) + ')' : sg.length ? 'Listed, not currently authorised' : 'Not centrally authorised (may be national)') + (e.refs.length ? '. EMA referral: ' + esc(e.refs[0].t) + (e.refs[0].st ? ' (' + esc(e.refs[0].st) + ')' : '') : ''); };
     const cellHc = (f) => (!f.hc ? 'Could not be read' : f.hc.total ? f.hc.total + ' product' + (f.hc.total > 1 ? 's' : '') + ', ' + f.hc.marketed + ' marketed of ' + f.hc.checked + ' checked' : 'No product found');
     const cellSf = (f) => (f.sfdaapp === null ? 'Could not be read' : f.sfdaapp && f.sfdaapp.length ? 'On the SFDA approved list' : 'Not in the lists stored here');
@@ -502,7 +503,7 @@ async function runCompare(m, drugs) {
     ['Key contraindications', (f) => sec(f.fda, ['contraindications'], 220)],
     ['Key warnings', (f) => (f.fda && f.fda.boxed_warning ? 'Boxed warning: ' + tidy([].concat(f.fda.boxed_warning)[0], 200) : pick(f.fda, ['warnings_and_cautions', 'warnings'], /:/, 220))],
     ['Common adverse effects', (f) => ae(f)],
-    ['Approved when (FDA)', true, (f) => (f.fdaapp ? 'first approved ' + ymd(f.fdaapp.date) + ' (' + f.fdaapp.app + ') ' + li('https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=overview.process&ApplNo=' + encodeURIComponent(String(f.fdaapp.app).replace(/[^0-9]/g, '')), 'open') : 'none found in Drugs@FDA for this name')],
+    ['Approved when (FDA)', true, (f) => (f.fdaapp ? (f.fdaapp.kind === 'ANDA' ? 'earliest generic (ANDA) approval in Drugs@FDA: ' + ymd(f.fdaapp.date) + ', no original NDA or BLA found, so this is not the first approval (' : 'first approved ' + ymd(f.fdaapp.date) + (f.fdaapp.brand ? ', ' + esc(f.fdaapp.brand) : '') + ' (') + f.fdaapp.app + ') ' + li('https://www.accessdata.fda.gov/scripts/cder/daf/index.cfm?event=overview.process&ApplNo=' + encodeURIComponent(String(f.fdaapp.app).replace(/[^0-9]/g, '')), 'open') : 'none found in Drugs@FDA for this name')],
     ['Approved when (EMA)', true, (f) => emaFirst(f)],
     ['Approved when (Saudi SFDA)', true, (f) => sfdaLine(f)],
     ['EMA: centrally authorised medicines', true, (f) => emaMeds(f)],
@@ -655,10 +656,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202140243'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202140437'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202140243');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202140437');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
