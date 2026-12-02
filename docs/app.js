@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { CFG } from './config.js?v=20261202141544';
-import { pick } from './export.js?v=20261202141544';
+import { CFG } from './config.js?v=20261202141738';
+import { pick } from './export.js?v=20261202141738';
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON);
 const $ = (id) => document.getElementById(id);
 const LIGHTCOLS = 'snap,nsz,q,cited_by,topics,vs,grp,id,uid,drug_key,kind,title,pub_date,study_type,journal,is_oa,pmid,pmcid,doi,url,pdf_url,status';
@@ -254,7 +254,7 @@ async function digestView(m) {
   m.innerHTML = html + (wl.length ? '' : '<div class="card m">Add a drug first.</div>'); wire(m, lists.flatMap(([, l]) => l));
 }
 async function confView(m) {
-  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202141544');
+  const { CONFS, AREAS, CONF_VERIFIED } = await import('./conferences.js?v=20261202141738');
   const today = new Date().toISOString().slice(0, 10);
   const mine = (c) => wl.filter((d) => c.areas.some((a) => (AREAS[a] || [a]).some((k) => (d.label + ' ' + d.drug_key).toLowerCase().includes(k)))).map((d) => d.label);
   const list = CONFS.filter((c) => c.end >= today).sort((a, b) => a.start.localeCompare(b.start));
@@ -334,7 +334,8 @@ async function fdaLabel(d) {
     const pool = exact.length ? exact : (near.length ? near : arr);
     const branded = pool.filter((r) => brandOf(r) && brandOf(r) !== want);
     const hasCls = (r) => (r.openfda && r.openfda.pharm_class_epc && r.openfda.pharm_class_epc.length ? 1 : 0);
-    return (branded.length ? branded : pool).slice().sort((a, b) => (hasCls(b) - hasCls(a)) || (len(b) - len(a)))[0];
+    const rx = (r) => (/PRESCRIPTION/i.test([].concat((r.openfda && r.openfda.product_type) || []).join(' ')) && len(r) > 40 ? 1 : 0);
+    return (branded.length ? branded : pool).slice().sort((a, b) => (rx(b) - rx(a)) || (hasCls(b) - hasCls(a)) || (len(b) - len(a)))[0];
   };
   for (const f of ['openfda.generic_name', 'openfda.brand_name']) {
     try { const j = await _j(`https://api.fda.gov/drug/label.json?search=${f}:%22${encodeURIComponent(d)}%22&limit=20`); const r = pick(j.results); if (r) return r; } catch (e) { /* try next field */ }
@@ -475,7 +476,7 @@ async function runCompare(m, drugs) {
   const cell = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
   const ymd = (x) => { const t = String(x || ''); return t.length === 8 ? t.slice(0, 4) + '-' + t.slice(4, 6) + '-' + t.slice(6, 8) : t; };
   const HEAD = /^(INDICATIONS? AND USAGE|DOSAGE AND ADMINISTRATION|CONTRAINDICATIONS|WARNINGS? AND (PRECAUTIONS|CAUTIONS)|ADVERSE REACTIONS|BOXED WARNING|WARNING)\s*[:.]?\s*/i;
-  const strip = (t) => { let x = cell(t).replace(/^\(?\d+(\.\d+)?\)?\s*/, ''); for (let k = 0; k < 2; k++) x = x.replace(HEAD, ''); return x; };
+  const strip = (t) => { let x = cell(t).replace(/^[\s.]+/, '').replace(/^\(?\d+(\.\d+)?\)?\s*/, ''); for (let k = 0; k < 2; k++) x = x.replace(HEAD, ''); return x; };
   const cut = (t, max) => { if (t.length <= max) return t; const c = t.slice(0, max); const d = c.lastIndexOf('. '); return (d > max * 0.5 ? c.slice(0, d + 1) : c + '...'); };
   const sents = (t) => cell(t).split(/(?<=\.)\s+/);
   const tidy = (v, max) => cut(strip(v), max);
@@ -489,11 +490,11 @@ async function runCompare(m, drugs) {
     return '';
   };
   const cbLink = (f) => (f.cb && f.cb.id ? ' ' + li('https://www.ebi.ac.uk/chembl/compound_report_card/' + f.cb.id + '/', 'ChEMBL') : '');
-  const cbFb = '<span class="m">Fallback, no FDA label: </span>';
-  const cbName = (f) => (f.cb && f.cb.found ? cbFb + 'drug record "' + esc(f.cb.name) + '" in ChEMBL (EMBL-EBI)' + (f.cb.phase >= 4 ? ', highest development phase 4 (marketed somewhere)' : f.cb.phase ? ', highest phase reached ' + f.cb.phase + ' (not marketed)' : '') + cbLink(f) : '');
-  const cbAtc = (f) => (f.cb && f.cb.atcCode ? cbFb + 'WHO ATC ' + esc(f.cb.atcCode) + (f.cb.atcText ? ': ' + esc(f.cb.atcText) : '') + ' (via ChEMBL)' + cbLink(f) : '');
-  const cbMech = (f) => (f.cb && f.cb.found ? (f.cb.mech && f.cb.mech.length ? cbFb + esc(f.cb.mech.slice(0, 2).join('; ')) + ' (ChEMBL)' + cbLink(f) : cbFb + 'ChEMBL records no mechanism of action for this drug' + cbLink(f)) : '');
-  const cbInd = (f) => (f.cb && f.cb.inds && f.cb.inds.length ? cbFb + 'conditions recorded in ChEMBL (a database of indications and trials, not an approved label): ' + esc(f.cb.inds.map((x) => x.n + (x.p >= 4 ? ' (approved somewhere)' : ' (phase ' + x.p + ')')).join('; ')) + cbLink(f) : '');
+  const cbFbF = (f) => '<span class="m">' + (f.fda ? 'Not on the FDA label record, from ChEMBL: ' : 'Fallback, no FDA label: ') + '</span>';
+  const cbName = (f) => (f.cb && f.cb.found ? cbFbF(f) + 'drug record "' + esc(f.cb.name) + '" in ChEMBL (EMBL-EBI)' + (f.cb.phase >= 4 ? ', highest development phase 4 (marketed somewhere)' : f.cb.phase ? ', highest phase reached ' + f.cb.phase + ' (not marketed)' : '') + cbLink(f) : '');
+  const cbAtc = (f) => (f.cb && f.cb.atcCode ? cbFbF(f) + 'WHO ATC ' + esc(f.cb.atcCode) + (f.cb.atcText ? ': ' + esc(f.cb.atcText) : '') + ' (via ChEMBL)' + cbLink(f) : '');
+  const cbMech = (f) => (f.cb && f.cb.found ? (f.cb.mech && f.cb.mech.length ? cbFbF(f) + esc(f.cb.mech.slice(0, 2).join('; ')) + ' (ChEMBL)' + cbLink(f) : cbFbF(f) + 'ChEMBL records no mechanism of action for this drug' + cbLink(f)) : '');
+  const cbInd = (f) => (f.cb && f.cb.inds && f.cb.inds.length ? cbFbF(f) + 'conditions recorded in ChEMBL (a database of indications and trials, not an approved label): ' + esc(f.cb.inds.map((x) => x.n + (x.p >= 4 ? ' (approved somewhere)' : ' (phase ' + x.p + ')')).join('; ')) + cbLink(f) : '');
   const cls = (f, k) => { const c = f.fdacls || {}; return c[k] || ''; };
   const AE = /(most common|commonly reported|adverse reactions? (leading|reported|resulting))/i;
   const AEBAD = /mean age|were older|baseline|randomi[sz]ed|placebo-controlled|study population|demographic/i;
@@ -686,10 +687,10 @@ const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href =
 async function loadPptx() { if (window.PptxGenJS) return; await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function buildPpt(d, list, all) {
   const chosen = await withAbstracts(all ? list : pick(list, list.filter((r) => sel.has(r.id))));
-  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202141544'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
+  await loadPptx(); const { buildPptx } = await import('./export.js?v=20261202141738'); const p = buildPptx(new window.PptxGenJS(), d, chosen); p.writeFile({ fileName: `${d.label}-evidence.pptx` });
 }
 async function exportSummary(d, list) {
-  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202141544');
+  const chosen = await withAbstracts(pick(list, list.filter((r) => sel.has(r.id)))); const docx = await loadDocx(); const { buildDocx } = await import('./export.js?v=20261202141738');
   dlBlob(await docx.Packer.toBlob(buildDocx(docx, { ...d, total: list.length }, chosen)), `${d.label}-evidence-summary.docx`);
 }
 function chatView(m) {
