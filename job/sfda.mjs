@@ -12,19 +12,21 @@ function tables(html) { const rows = []; let head = null; for (const m of html.m
 const col = (r, ...ks) => { for (const k of ks) for (const h of Object.keys(r)) if (h.includes(k)) return r[h]; return null; };
 const sha = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
-async function sfdaList(list, url, maxPages) {
-  let total = 0, pages = 0;
+async function sfdaList(list, url, maxPages, full = false) {
+  let total = 0, pages = 0, err = false;
   for (let p = 0; p < maxPages; p++) {
-    let html; try { html = await get(p ? `${url}${url.includes('?') ? '&' : '?'}page=${p}` : url); } catch (e) { log.push(`sfda/${list} page ${p}: ${e.message}`); break; }
+    let html; try { html = await get(p ? `${url}${url.includes('?') ? '&' : '?'}page=${p}` : url); } catch (e) { err = true; log.push(`sfda/${list} page ${p}: ${e.message}`); break; }
     const rows = tables(html); if (!rows.length) { if (!p) log.push(`sfda/${list}: no table rows found (page may load data by script)`); break; }
     const items = rows.map((r) => { const o = { list, trade: col(r, 'trade'), scientific: col(r, 'scientific', 'active'), strength: col(r, 'strength'), form: col(r, 'dosage', 'doesage', 'form'), company: col(r, 'company', 'applicant', 'holder'), item_date: (col(r, 'approval date', 'date') || '').match(/\d{4}-\d{2}-\d{2}/)?.[0] || null, request_type: col(r, 'request type'), details_url: url }; o.uid = `sfda:${list}:` + sha([o.trade, o.scientific, o.strength, o.form, o.item_date, o.request_type].join('|')); return o; });
     const seen = new Set(); const uniq = items.filter((i) => !seen.has(i.uid) && seen.add(i.uid));
     const { data: have } = await sb.from('sfda_items').select('uid').in('uid', uniq.map((i) => i.uid)); const hs = new Set((have || []).map((x) => x.uid));
     const fresh = uniq.filter((i) => !hs.has(i.uid)); total += uniq.length; pages++;
     if (fresh.length) await sb.from('sfda_items').upsert(fresh, { onConflict: 'uid', ignoreDuplicates: true });
-    if (!fresh.length && p > 0) break; // nothing new on this page: older pages already stored
+    if (!fresh.length && p > 0 && !full) break; // nothing new on this page: older pages already stored (a full backfill reads every page)
+    if (full) await new Promise((ok) => setTimeout(ok, 300));
   }
   log.push(`sfda/${list}: ${total} rows over ${pages} page(s)`);
+  return { total, pages, err };
 }
 async function sfdaNews() {
   try {
@@ -68,7 +70,11 @@ async function watch() {
   }
   return changed;
 }
-await sfdaList('approved', 'https://sfda.gov.sa/en/new-sfda-drug-approvals', 12);
+// One-time backfill of the whole approved list (the site has about 65 pages); afterwards only the newest pages are read each day.
+const { data: bfDone } = await sb.from('job_log').select('id').like('summary', 'SFDA-BACKFILL approved done%').limit(1);
+const needBackfill = !(bfDone && bfDone.length);
+const ap = await sfdaList('approved', 'https://sfda.gov.sa/en/new-sfda-drug-approvals', needBackfill ? 90 : 12, needBackfill);
+if (needBackfill && ap && !ap.err && ap.pages >= 20) { await sb.from('job_log').insert({ summary: `SFDA-BACKFILL approved done: ${ap.total} rows over ${ap.pages} pages` }); log.push('sfda/approved: full backfill done'); }
 await sfdaList('under_registration', 'https://sfda.gov.sa/en/underStudyingList', 12);
 await sfdaNews();
 const changed = await watch();
