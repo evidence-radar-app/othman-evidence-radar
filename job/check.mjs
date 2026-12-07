@@ -59,16 +59,18 @@ async function trials(w) {
   } while (tok && out.length < 1500 && !w.incremental);
   return out;
 }
+const SFDA_ING = { silodosin: ['tadalafil', 'finasteride', 'dutasteride', 'tamsulosin', 'alfuzosin', 'doxazosin', 'terazosin'], diacerein: ['glucosamine', 'chondroitin'], tiotropium: ['glycopyrron', 'umeclidin', 'aclidinium', 'olodaterol', 'indacaterol', 'vilanterol', 'formoterol', 'salmeterol'] }; // active ingredients of each watch-list therapy area; matched on the scientific name of approved SFDA rows only
 async function sfdaMatch(w) {
   const terms = w.query.split(/\s+OR\s+/i).map((x) => x.replace(/["()]/g, '').trim()).filter((x) => x.length > 3);
   if (!terms.length) return [];
   const out = [];
-  for (const t of terms.slice(0, 6)) {
+  for (const t of terms.concat((SFDA_ING[w.key] || []).filter((x) => !terms.some((y) => y.toLowerCase() === x))).slice(0, 16)) {
     const e = t.replace(/[%,]/g, ' ');
-    const { data } = await sb.from('sfda_items').select('*').or(`scientific.ilike.%${e}%,trade.ilike.%${e}%`).neq('list', 'news').limit(40);
+    const isIng = (SFDA_ING[w.key] || []).includes(t); const qb = sb.from('sfda_items').select('*');
+    const { data } = await (isIng ? qb.eq('list', 'approved').ilike('scientific', `%${e}%`) : qb.or(`scientific.ilike.%${e}%,trade.ilike.%${e}%`).neq('list', 'news')).limit(40);
     for (const r of data || []) out.push({ uid: `sfda:${r.uid}`, kind: 'regulatory', title: `SFDA ${r.list === 'under_registration' ? 'under registration' : 'approval'}: ${r.trade || ''} (${r.scientific || ''}) ${r.strength || ''} ${r.form || ''}`.replace(/\s+/g, ' ').trim(), pub_date: r.item_date || String(r.first_seen).slice(0, 10), study_type: r.list === 'under_registration' ? 'SFDA under registration' : 'SFDA approval', journal: 'SFDA', is_oa: false, url: r.details_url || 'https://sfda.gov.sa/en/new-sfda-drug-approvals', status: r.list, abstract: `${r.request_type || ''} ${r.company ? '| Company: ' + r.company : ''}`.trim() });
   }
-  return out;
+  const seenU = new Set(); return out.filter((x) => !seenU.has(x.uid) && seenU.add(x.uid));
 }
 const dmy = (d) => { const m = (d || '').match(/(\d\d)\/(\d\d)\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
 const wordIn = (hay, terms) => terms.some((t) => new RegExp('(^|[^a-z0-9])' + t.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)').test((hay || '').toLowerCase()));
