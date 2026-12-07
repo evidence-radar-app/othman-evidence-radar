@@ -175,7 +175,7 @@ for (const d of drugs.values()) {
   for (let i = 0; i < fresh.length; i += BATCH) {
     const chunk = fresh.slice(i, i + BATCH); let r = null;
     for (let attempt = 0; attempt < 4; attempt++) {
-      r = await sb.from('records').upsert(chunk, { onConflict: 'drug_key,uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key,rel');
+      r = await sb.from('records').upsert(chunk, { onConflict: 'drug_key,uid', ignoreDuplicates: !first }).select('id,kind,title,drug_key,rel,uid,pub_date');
       if (!r.error) break;
       log.push(`insert retry ${attempt + 1}: ${r.error.message}`);
       await new Promise((ok) => setTimeout(ok, 1500 * (attempt + 1)));
@@ -187,11 +187,13 @@ for (const d of drugs.values()) {
   }
   if (e2) { log.push('insert error ' + e2.message); await setJob('error', `Stored ${ins.length} of ${fresh.length}, then the database was too busy. Press Refresh to try again; the next daily check also retries.`, ins.length); continue; }
   ins = ins.filter((r) => r.rel !== 'weak');
+  const oldSfda = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10); // old SFDA approvals stored by a backfill are kept but do not raise alerts
+  const alertIns = ins.filter((r) => !(String(r.uid || '').startsWith('sfda:') && r.pub_date && String(r.pub_date).slice(0, 10) < oldSfda));
   log.push(`${d.key}: ${ins.length} new (first run: ${first})`);
   if (first || process.env.NO_ALERTS) { await setJob('done', `Done. ${ins.length} items stored (full backlog). Alerts start from now.`, ins.length); continue; } // backfill, no alerts
   await setJob('done', `Done. ${ins.length} new items.`, ins.length);
-  for (const u of d.users) { const rows = ins.map((r) => ({ user_id: u, record_id: r.id })); await sb.from('alerts').upsert(rows, { onConflict: 'user_id,record_id', ignoreDuplicates: true });
-    const p = perUser.get(u) || {}; for (const r of ins) { (p[d.label] ||= []).push(r); } perUser.set(u, p); }
+  for (const u of d.users) { const rows = alertIns.map((r) => ({ user_id: u, record_id: r.id })); await sb.from('alerts').upsert(rows, { onConflict: 'user_id,record_id', ignoreDuplicates: true });
+    const p = perUser.get(u) || {}; for (const r of alertIns) { (p[d.label] ||= []).push(r); } perUser.set(u, p); }
 }
 let sent = 0, failed = 0;
 if (hasPush) for (const [u, p] of perUser) {
