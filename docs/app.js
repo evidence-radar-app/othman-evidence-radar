@@ -269,7 +269,7 @@ async function compareView(m) {
   const read = () => [...m.querySelectorAll('[data-q]')].map((x) => x.value.trim().replace(/["\\]/g, ''));
   const go = () => { window._cmpq = read(); runCompare(m, window._cmpq.filter((x) => x).filter((x, i, a) => a.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).slice(0, 4)); };
   $('cmpgo').onclick = go; $('cmpclr').onclick = () => { window._cmpq = ['', '', '', '']; compareView(m); };
-  m.querySelectorAll('[data-q]').forEach((x) => (x.onkeydown = (e) => { if (e.key === 'Enter') go(); }));
+  m.querySelectorAll('[data-q]').forEach((x) => (x.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }));
   if (vals.filter((x) => x).length >= 2) go();
 }
 const _fetchT = async (u, ms = 12000) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); try { return await fetch(u, { signal: c.signal }); } finally { clearTimeout(t); } };
@@ -708,7 +708,7 @@ function chatView(m) {
       else { const p = document.createElement('p'); p.textContent = j.message || j.error || 'No answer.'; w.appendChild(p); if (!j.limit && !j.error) srcList(w, j.sources, null); }
       if (j.remaining != null) $('rem').textContent = `Questions left today: ${j.remaining} of 5.`; } catch (e) { w.textContent = 'Could not reach the service: ' + e.message; }
     busy = false; $('ask').disabled = false; };
-  $('ask').onclick = go; $('q').onkeydown = (e) => e.key === 'Enter' && go();
+  $('ask').onclick = go; $('q').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
 }
 function b64(s) { const p = '='.repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); }
 async function enablePush() {
