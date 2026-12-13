@@ -38,6 +38,118 @@ async function sfdaNews() {
     log.push(`sfda/news: ${rows.length} items`);
   } catch (e) { log.push('sfda/news: ' + e.message); }
 }
+// ---- SFDA withdrawal / recall database -------------------------------------------------------
+// Withdrawals are published outside the approvals lists, in a searchable database at
+// /ar/drugs_circulars_withdrawal. The listing carries the trade name, product type, recall action,
+// recall level and date; the notice page adds the scientific name, registration number, affected
+// batches, manufacturer and the reason. Only items matching the watchlist become records (check.mjs).
+const WD_BASE = 'https://www.sfda.gov.sa/ar/drugs_circulars_withdrawal';
+function wdListing(html) {
+  const out = [];
+  for (const m of html.matchAll(/<tr[\s\S]*?<\/tr>/gi)) {
+    const row = m[0];
+    const link = row.match(/href="([^"]*drugs_circulars_withdrawal\/(\d+))"/i);
+    if (!link) continue;
+    const td = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((x) => txt(x[1]));
+    if (td.length < 5) continue;
+    const id = link[2];
+    out.push({ uid: 'sfda:withdrawal:' + id, list: 'withdrawal', trade: td[0] || null, request_type: [td[2], td[3]].filter(Boolean).join(' \u00b7 ') || null, item_date: (td[4] || '').match(/\d{4}-\d{2}-\d{2}/)?.[0] || null, details_url: `${WD_BASE}/${id}` });
+  }
+  return out;
+}
+function wdProduct(html, trade) {
+  const t = txt(html);
+  const o = { scientific: null, reg_no: null, batch: null, company: null, reason: null };
+  const i = t.indexOf('Manufacturer');
+  if (i >= 0) {
+    let seg = t.slice(i + 'Manufacturer'.length).trim();
+    if (trade && seg.toLowerCase().startsWith(trade.toLowerCase())) seg = seg.slice(trade.length).trim();
+    const rm = seg.match(/(^|\s)(\d{5,}(?:[-\/]\d+)*)(\s|$)/);
+    if (rm) {
+      const at = seg.indexOf(rm[2], rm.index);
+      o.scientific = seg.slice(0, at).trim() || null;
+      o.reg_no = rm[2];
+      let rest = seg.slice(at + rm[2].length).trim();
+      const ab = rest.match(/^All batches\b/i);
+      if (ab) { o.batch = 'All batches'; rest = rest.slice(ab[0].length).trim(); }
+      const cut = rest.search(/\u0627\u0644\u062a\u0635\u0646\u064a\u0641|\u0627\u0633\u0645 \u0627\u0644\u0645\u0633\u062a\u062d\u0636\u0631|\u0627\u0644\u062a\u0627\u0631\u064a\u062e/);
+      o.company = (cut > 0 ? rest.slice(0, cut) : rest).trim() || null;
+    } else o.scientific = seg.split(/\s{2,}/)[0] || null;
+  }
+  const ri = t.indexOf('\u0633\u0628\u0628 \u0627\u0644\u0633\u062d\u0628');
+  if (ri >= 0) {
+    let rs = t.slice(ri + '\u0633\u0628\u0628 \u0627\u0644\u0633\u062d\u0628'.length).trim();
+    const stop = rs.indexOf('\u0627\u0644\u062a\u0648\u0635\u064a\u0627\u062a');
+    if (stop > 0) rs = rs.slice(0, stop);
+    o.reason = rs.replace(/\s+/g, ' ').trim().slice(0, 700) || null;
+  }
+  return o;
+}
+async function sfdaWithdrawals(maxPages = 20, full = false) {
+  let pages = 0, total = 0; let fresh = [];
+  for (let p = 0; p < maxPages; p++) {
+    let html; try { html = await get(p ? `${WD_BASE}?page=${p}` : WD_BASE); } catch (e) { log.push(`sfda/withdrawal page ${p}: ${e.message}`); break; }
+    const rows = wdListing(html); if (!rows.length) break;
+    pages++; total += rows.length;
+    const { data: have } = await sb.from('sfda_items').select('uid').in('uid', rows.map((r) => r.uid));
+    const hs = new Set((have || []).map((x) => x.uid));
+    const nw = rows.filter((r) => !hs.has(r.uid));
+    fresh = fresh.concat(nw);
+    if (!nw.length && p > 0 && !full) break;
+    await new Promise((ok) => setTimeout(ok, 250));
+  }
+  // The fields that only the notice page carries, newest notices first (50 per run).
+  const todo = fresh.slice(0, 50);
+  for (const it of todo) {
+    try { Object.assign(it, wdProduct(await get(it.details_url), it.trade)); } catch (e) { log.push(`sfda/withdrawal detail ${it.uid}: ${e.message}`); }
+    await new Promise((ok) => setTimeout(ok, 250));
+  }
+  if (fresh.length) await sb.from('sfda_items').upsert(fresh, { onConflict: 'uid', ignoreDuplicates: true });
+  log.push(`sfda/withdrawal: ${total} rows over ${pages} page(s), ${fresh.length} new, ${todo.length} enriched`);
+  return { total, pages, fresh: fresh.length };
+}
+async function wdBackfillDetails() {
+  const { data } = await sb.from('sfda_items').select('uid,trade,details_url').eq('list', 'withdrawal').is('reg_no', null).limit(50);
+  let n = 0;
+  for (const it of data || []) {
+    try { const o = wdProduct(await get(it.details_url), it.trade); if (o.reg_no || o.scientific) { await sb.from('sfda_items').update(o).eq('uid', it.uid); n++; } } catch (e) { log.push(`sfda/withdrawal enrich ${it.uid}: ${e.message}`); }
+    await new Promise((ok) => setTimeout(ok, 250));
+  }
+  if (n) log.push(`sfda/withdrawal: enriched ${n} stored notice(s)`);
+}
+// Registration numbers of the registered-drug list (each row's details link carries id=<registration>).
+// Chunked, 80 pages a run, so the index builds over a few days without hammering the site.
+function regRows(html) {
+  const out = [];
+  for (const m of html.matchAll(/<tr[\s\S]*?<\/tr>/gi)) {
+    const row = m[0];
+    const link = row.match(/details_data\?nid=\d+&(?:amp;)?id=([^&"']+)/i);
+    if (!link) continue;
+    const td = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((x) => txt(x[1]));
+    if (td.length < 5) continue;
+    out.push({ reg_no: decodeURIComponent(link[1]), scientific: td[0] || null, trade: td[1] || null, strength: td[2] || null, form: td[3] || null });
+  }
+  return out;
+}
+async function regIndex(chunk = 80) {
+  const URL = 'https://sfda.gov.sa/en/drugs-list';
+  const { data: prog } = await sb.from('job_log').select('summary').like('summary', 'SFDA-REGLIST progress:%').order('id', { ascending: false }).limit(1);
+  let start = 0; if (prog && prog[0]) { const m = prog[0].summary.match(/progress:\s*(\d+)/); if (m) start = Number(m[1]); }
+  const rows = []; let last = start;
+  for (let p = start; p < start + chunk; p++) {
+    let html; try { html = await get(p ? `${URL}?page=${p}` : URL); } catch (e) { log.push(`sfda/reglist page ${p}: ${e.message}`); break; }
+    const found = regRows(html); if (!found.length) break;
+    rows.push(...found); last = p + 1;
+    await new Promise((ok) => setTimeout(ok, 250));
+  }
+  if (rows.length) {
+    const seen = new Set(); const uniq = rows.filter((r) => r.reg_no && !seen.has(r.reg_no) && seen.add(r.reg_no));
+    for (let i = 0; i < uniq.length; i += 500) await sb.from('sfda_reg').upsert(uniq.slice(i, i + 500), { onConflict: 'reg_no', ignoreDuplicates: true });
+  }
+  await sb.from('job_log').insert({ summary: `SFDA-REGLIST progress: ${last}` });
+  log.push(`sfda/reglist: pages ${start}-${Math.max(start, last - 1)}, ${rows.length} rows`);
+}
+
 const PAGES = [
   ['sfda-approvals', 'SFDA new drug approvals', 'https://sfda.gov.sa/en/new-sfda-drug-approvals', 'sa'],
   ['sfda-under-study', 'SFDA drugs under registration', 'https://sfda.gov.sa/en/underStudyingList', 'sa'],
@@ -77,6 +189,11 @@ const ap = await sfdaList('approved', 'https://sfda.gov.sa/en/new-sfda-drug-appr
 if (needBackfill && ap && !ap.err && ap.pages >= 20) { await sb.from('job_log').insert({ summary: `SFDA-BACKFILL approved done: ${ap.total} rows over ${ap.pages} pages` }); log.push('sfda/approved: full backfill done'); }
 await sfdaList('under_registration', 'https://sfda.gov.sa/en/underStudyingList', 12);
 await sfdaNews();
+const { data: wdDone } = await sb.from('job_log').select('id').like('summary', 'SFDA-WITHDRAWAL-BACKFILL done%').limit(1);
+const wd = await sfdaWithdrawals(wdDone && wdDone.length ? 4 : 20, !(wdDone && wdDone.length));
+if (!(wdDone && wdDone.length) && wd && wd.pages >= 15) await sb.from('job_log').insert({ summary: `SFDA-WITHDRAWAL-BACKFILL done: ${wd.total} rows over ${wd.pages} pages` });
+await wdBackfillDetails();
+await regIndex();
 const changed = await watch();
 if (changed.length && process.env.VAPID_PRIVATE) {
   webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', process.env.VAPID_PUBLIC, process.env.VAPID_PRIVATE);
