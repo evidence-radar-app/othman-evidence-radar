@@ -72,6 +72,30 @@ async function sfdaMatch(w) {
   }
   const seenU = new Set(); return out.filter((x) => !seenU.has(x.uid) && seenU.add(x.uid));
 }
+// SFDA withdrawals (safety): the withdrawal database is separate from the approvals lists, so this
+// reads the stored notices and keeps only those that belong to this watchlist drug or its therapy area.
+async function sfdaWithdrawal(w) {
+  const terms = w.query.split(/\s+OR\s+/i).map((x) => x.replace(/["()]/g, '').trim()).filter((x) => x.length > 3).map((x) => x.toLowerCase());
+  const want = [...new Set(terms.concat((SFDA_ING[w.key] || []).map((x) => x.toLowerCase())))];
+  if (!want.length) return [];
+  const regs = new Set();
+  for (const t of want.slice(0, 12)) {
+    const e = t.replace(/[%,]/g, ' ');
+    try {
+      const { data } = await sb.from('sfda_reg').select('reg_no').or(`scientific.ilike.%${e}%,trade.ilike.%${e}%`).limit(200);
+      for (const r of data || []) regs.add(String(r.reg_no));
+    } catch (err) { /* the index builds over the first days; name matching still applies */ }
+  }
+  let items = [];
+  try { const { data } = await sb.from('sfda_items').select('*').eq('list', 'withdrawal').limit(500); items = data || []; } catch (err) { return []; }
+  const hit = (r) => { const hay = `${r.trade || ''} ${r.scientific || ''}`.toLowerCase(); return want.some((t) => hay.includes(t)) || (r.reg_no && regs.has(String(r.reg_no))); };
+  return items.filter(hit).map((r) => {
+    const lvl = (r.request_type || '').split('\u00b7').pop().trim();
+    const reg = r.reg_no ? ' - registration ' + r.reg_no : '';
+    return { uid: `sfdawd:${String(r.uid).split(':').pop()}`, kind: 'regulatory', title: `Safety: SFDA withdrawal${lvl ? ' (' + lvl + ')' : ''}: ${r.trade || ''} (${r.scientific || ''})${reg}`.replace(/\s+/g, ' ').trim(), pub_date: r.item_date || String(r.first_seen).slice(0, 10), study_type: 'Safety: SFDA withdrawal', journal: 'SFDA', is_oa: false, url: r.details_url || 'https://www.sfda.gov.sa/ar/drugs_circulars_withdrawal', status: r.request_type, abstract: [r.request_type ? 'Action: ' + r.request_type : '', r.reg_no ? 'Registration number: ' + r.reg_no : '', r.batch ? 'Affected batches: ' + r.batch : '', r.company ? 'Manufacturer: ' + r.company : '', r.reason ? 'Reason: ' + r.reason : ''].filter(Boolean).join('. ') };
+  });
+}
+
 const dmy = (d) => { const m = (d || '').match(/(\d\d)\/(\d\d)\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
 const wordIn = (hay, terms) => terms.some((t) => new RegExp('(^|[^a-z0-9])' + t.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)').test((hay || '').toLowerCase()));
 async function emaData(w) {
@@ -160,7 +184,7 @@ for (const d of drugs.values()) {
   await setJob('running', first ? 'Fetching the full backlog: studies, trials, guidelines, EMA, SFDA…' : 'Checking for new items…');
   d.since = first ? null : new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10); d.incremental = !first;
   let recs = [];
-  for (const [name, fn] of [['guideline', guidelinesEpmc], ['area-guidelines', areaGuidelines], ['epmc', epmc], ['trials', trials], ['ema-news', ema], ['ema-data', emaData], ['fda', openfda], ['fda-safety', fdaSafety], ['sfda', sfdaMatch], ['news', news]]) {
+  for (const [name, fn] of [['guideline', guidelinesEpmc], ['area-guidelines', areaGuidelines], ['epmc', epmc], ['trials', trials], ['ema-news', ema], ['ema-data', emaData], ['fda', openfda], ['fda-safety', fdaSafety], ['sfda', sfdaMatch], ['sfda-withdrawal', sfdaWithdrawal], ['news', news]]) {
     try { const r = await fn(d); recs = recs.concat(r); log.push(`${d.key}/${name}: ${r.length}`); } catch (e) { log.push(`${d.key}/${name}: ERROR ${e.message}`); }
   }
   d.checked = log.filter((l) => l.startsWith(d.key + '/')).map((l) => l.slice(d.key.length + 1)).join('; ');
@@ -188,7 +212,7 @@ for (const d of drugs.values()) {
   if (e2) { log.push('insert error ' + e2.message); await setJob('error', `Stored ${ins.length} of ${fresh.length}, then the database was too busy. Press Refresh to try again; the next daily check also retries.`, ins.length); continue; }
   ins = ins.filter((r) => r.rel !== 'weak');
   const oldSfda = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10); // old SFDA approvals stored by a backfill are kept but do not raise alerts
-  const alertIns = ins.filter((r) => !(String(r.uid || '').startsWith('sfda:') && r.pub_date && String(r.pub_date).slice(0, 10) < oldSfda));
+  const alertIns = ins.filter((r) => !(/^(sfda:|sfdawd:)/.test(String(r.uid || '')) && r.pub_date && String(r.pub_date).slice(0, 10) < oldSfda));
   log.push(`${d.key}: ${ins.length} new (first run: ${first})`);
   if (first || process.env.NO_ALERTS) { await setJob('done', `Done. ${ins.length} items stored (full backlog). Alerts start from now.`, ins.length); continue; } // backfill, no alerts
   await setJob('done', `Done. ${ins.length} new items.`, ins.length);
