@@ -76,3 +76,14 @@ grant select on public.watched_pages to authenticated;
 grant usage on schema public to service_role;
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
+
+-- SFDA withdrawals (separate database from the approvals lists) and the registered-drug index
+alter table public.sfda_items add column if not exists reg_no text;
+alter table public.sfda_items add column if not exists batch text;
+alter table public.sfda_items add column if not exists reason text;
+create table if not exists public.sfda_reg(
+  reg_no text primary key, trade text, scientific text, strength text, form text, first_seen timestamptz default now());
+alter table public.sfda_reg enable row level security;
+drop policy if exists sfda_reg_read on public.sfda_reg;
+create policy sfda_reg_read on public.sfda_reg for select to authenticated using (public.is_approved());
+grant select on public.sfda_reg to authenticated;
