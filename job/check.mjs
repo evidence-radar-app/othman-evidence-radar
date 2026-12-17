@@ -5,6 +5,23 @@ const hasPush = !!process.env.VAPID_PRIVATE;
 if (hasPush) webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', process.env.VAPID_PUBLIC, process.env.VAPID_PRIVATE);
 const log = [];
 const j = async (u) => { const r = await fetch(u, { headers: { 'user-agent': 'OthmanEvidenceRadar/1.0' } }); if (!r.ok) throw new Error(r.status + ' ' + u); return r; };
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const shortErr = (m) => String(m && m.message ? m.message : m).replace(/https?:\/\/\S+/g, '<url>').slice(0, 140);
+const RETRY_MS = [2000, 6000, 15000];
+async function retryJson(u) {
+  let last;
+  for (let attempt = 0; attempt <= RETRY_MS.length; attempt++) {
+    try { return await (await j(u)).json(); } catch (e) {
+      last = e;
+      const s = String(e && e.message ? e.message : e);
+      const retriable = /^(429|5\d\d)\b/.test(s) || /timeout|timed out|fetch failed|ECONN|ETIMEDOUT|socket/i.test(s);
+      if (!retriable || attempt === RETRY_MS.length) break;
+      log.push('epmc retry ' + (attempt + 1) + ' in ' + RETRY_MS[attempt] / 1000 + 's (' + s.split(' ')[0] + ')');
+      await sleep(RETRY_MS[attempt]);
+    }
+  }
+  throw last;
+}
 const clean = (s) => (s || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/<[^>]+>/g, '').trim();
 
 const ta = (w) => '(' + w.query.split(/\s+OR\s+/i).map((t) => `TITLE_ABS:${t.trim()}`).join(' OR ') + ')';
@@ -22,7 +39,7 @@ async function pagedEpmc(q, max) {
   let cursor = '*', out = [];
   while (out.length < max) {
     const u = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(q + ' NOT SRC:PAT')}&format=json&pageSize=1000&resultType=core&cursorMark=${encodeURIComponent(cursor)}&sort=P_PDATE_D%20desc`;
-    const d = await (await j(u)).json(); const rs = d.resultList?.result || []; out = out.concat(rs.map(mapEpmc));
+    const d = await retryJson(u); const rs = d.resultList?.result || []; out = out.concat(rs.map(mapEpmc));
     if (!rs.length || !d.nextCursorMark || d.nextCursorMark === cursor) break; cursor = d.nextCursorMark;
   }
   return out;
@@ -185,7 +202,7 @@ for (const d of drugs.values()) {
   d.since = first ? null : new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10); d.incremental = !first;
   let recs = [];
   for (const [name, fn] of [['guideline', guidelinesEpmc], ['area-guidelines', areaGuidelines], ['epmc', epmc], ['trials', trials], ['ema-news', ema], ['ema-data', emaData], ['fda', openfda], ['fda-safety', fdaSafety], ['sfda', sfdaMatch], ['sfda-withdrawal', sfdaWithdrawal], ['news', news]]) {
-    try { const r = await fn(d); recs = recs.concat(r); log.push(`${d.key}/${name}: ${r.length}`); } catch (e) { log.push(`${d.key}/${name}: ERROR ${e.message}`); }
+    try { const r = await fn(d); recs = recs.concat(r); log.push(`${d.key}/${name}: ${r.length}`); } catch (e) { log.push(`${d.key}/${name}: ERROR ${shortErr(e)}`); }
   }
   d.checked = log.filter((l) => l.startsWith(d.key + '/')).map((l) => l.slice(d.key.length + 1)).join('; ');
   const seen = new Set(); recs = recs.filter((r) => !seen.has(r.uid) && seen.add(r.uid)).map((r) => ({ ...r, drug_key: d.key }));
